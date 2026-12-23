@@ -99,6 +99,8 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   uint8_t version_minor_{0};
   Protocol protocol_{Protocol::UNKNOWN};
   bool forced_mismatch_{false};
+  // Protocol the STM32 answered with (also on a forced mismatch), for the flash policy.
+  Protocol answered_protocol_{Protocol::UNKNOWN};
   // True while the start-up poll is in flight: replies are only measured, not interpreted.
   bool detecting_{false};
   // Payload length of the detection poll reply (-1: none).
@@ -117,6 +119,8 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   uint16_t max_brightness_{1000};
   proto::StockPowerCalibration stock_power_cal_{};
   uint16_t last_protection_flags_{0};
+  // Stock firmware: start-up calibration finished (poll flag bit 15).
+  bool stock_ready_{false};
 
   std::function<std::optional<float>(float)> brightness_transform_{};
   light::LightState *state_{nullptr};
@@ -152,7 +156,8 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   /// effects), then queries the version with the command of the detected protocol.
   void detect_firmware_();
 
-  /// Sends settings and the current brightness once the protocol is known.
+  /// Sends settings and the current brightness once the protocol is known.  With the stock
+  /// firmware this waits until the STM32 reports that its start-up calibration is done.
   void configure_dimmer_();
 
   /// Handles a reply of the stock firmware.

@@ -24,14 +24,14 @@ platform for the Shelly Dimmer 2, based on ESPHome **2026.12.2**.
   min/max mapping.
 * Everything from the upstream component, unchanged: existing YAML keeps working.
 
-Release candidate **1.0.0-rc.1**.  Stock-firmware support has not yet been
+Release candidate **1.0.0-rc.2**.  Stock-firmware support has not yet been
 validated on a device; see [docs/STOCK_PROTOCOL.md](docs/STOCK_PROTOCOL.md).
 
 ## Installation
 
 ```yaml
 external_components:
-  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0-rc.1
+  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0-rc.2
     components: [shelly_dimmer]
 ```
 
@@ -117,7 +117,7 @@ light:
 | `firmware: path` | – | Local image file (alternative to `url`). |
 | `protocol` | `auto` | `auto`, `replacement` or `stock`.  A forced protocol that the STM32 does not speak blocks all commands. |
 | `replace_stock_firmware` | `false` | Allow `update: true` with a replacement firmware to overwrite a detected stock firmware. |
-| `stock_power_calibration` | – | `k_apparent` (required), `corr60hz`, `bypass`: Shelly's per-device power calibration, see [docs/STOCK_POWER.md](docs/STOCK_POWER.md). |
+| `stock_power_calibration` | – | `k_apparent` (required; `0` = not calibrated yet, no power value), `corr60hz`, `bypass`: Shelly's per-device power calibration, see [docs/STOCK_POWER.md](docs/STOCK_POWER.md). |
 | `power_raw` | – | Sensor: raw stock power estimate, no unit. |
 | `overcurrent`, `mains_fault` | – | Binary sensors: protection latched by the stock STM32 firmware. |
 | `brightness_transform` | – | Lambda `float x -> optional<float>`; an empty or non-finite result keeps `x`; clamped to 0..1, then mapped to `min_brightness`..`max_brightness`. |

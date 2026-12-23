@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1 (unreleased)
+## 1.0.0-rc.2 (unreleased)
 Based on ESPHome 2026.12.2 `esphome/components/shelly_dimmer`.
 
 Added
@@ -18,6 +18,11 @@ Added
   sensor; `overcurrent` and `mains_fault` binary sensors.
 * `brightness_transform` (forward-ported from an earlier local modification).
 * `firmware_manifest.json`, `tools/extract_stock_firmware.py`, tests, CI.
+* Stock firmware: settings and brightness are sent only after the STM32 reports
+  that its start-up calibration is done (ready flag), as Shelly's firmware does.
+* The flash decision uses the protocol the STM32 answered with, also when a
+  forced `protocol` does not match.
+* `k_apparent: 0` means "not calibrated" (no power value), for shared configs.
 
 Changed (compared with upstream)
 * A detected stock firmware is not overwritten by `update: true` without

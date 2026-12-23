@@ -172,7 +172,7 @@ INVALID = {
     "protocol_mismatch": ("firmware: stock\nprotocol: replacement", "does not match firmware type"),
     "protocol_mismatch_2": ('firmware: "51.6"\nprotocol: stock', "does not match firmware type"),
     "replace_stock_without_update": ("replace_stock_firmware: true", "only applies"),
-    "k_apparent_zero": ("firmware: stock\nstock_power_calibration:\n  k_apparent: 0", "k_apparent"),
+    "k_apparent_negative": ("firmware: stock\nstock_power_calibration:\n  k_apparent: -1", "k_apparent"),
     "unknown_replacement_update": ("firmware:\n  version: '52.9'\n  update: true", "is unknown"),
 }
 

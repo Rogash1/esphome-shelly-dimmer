@@ -308,7 +308,8 @@ FIRMWARE_SCHEMA = cv.All(
 STOCK_POWER_CALIBRATION_SCHEMA = cv.Schema(
     {
         # Watts per 1e6 raw units; Shelly's per-device setting dimmer.k_apparent.
-        cv.Required(CONF_K_APPARENT): cv.int_range(min=1, max=100_000_000),
+        # 0 = not calibrated yet: no power value is published.
+        cv.Required(CONF_K_APPARENT): cv.int_range(min=0, max=100_000_000),
         # 60 Hz correction in 1/1000 (dimmer.corr60hz); needed for a power value at 60 Hz.
         cv.Optional(CONF_CORR60HZ, default=0): cv.int_range(min=0, max=100_000),
         cv.Optional(CONF_BYPASS, default=False): cv.boolean,

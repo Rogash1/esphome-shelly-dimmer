@@ -1,4 +1,5 @@
 #include "esphome/core/defines.h"
+#include "esphome/core/application.h"
 #include "esphome/core/helpers.h"
 
 #ifdef USE_ESP8266
@@ -23,6 +24,10 @@ constexpr uint8_t SHELLY_DIMMER_ACK_TIMEOUT = 200;  // ms
 constexpr uint8_t SHELLY_DIMMER_RX_GAP = 20;  // ms
 constexpr uint8_t SHELLY_DIMMER_MAX_RETRIES = 3;
 constexpr uint16_t SHELLY_DIMMER_MAX_BRIGHTNESS = 1000;  // 100%
+// The stock firmware calibrates its ADC inputs for up to ~3 s after reset and answers polls
+// meanwhile; commands are held back until it reports ready (as Shelly's own firmware does).
+constexpr uint32_t SHELLY_DIMMER_STOCK_READY_TIMEOUT = 4000;  // ms
+constexpr uint32_t SHELLY_DIMMER_STOCK_READY_POLL = 100;      // ms
 
 // Command payload sizes.
 constexpr uint8_t SHELLY_DIMMER_PROTO_CMD_SWITCH_SIZE = 2;
@@ -68,6 +73,7 @@ const char *ShellyDimmer::image_origin_() const {
 
 void ShellyDimmer::detect_firmware_() {
   this->protocol_ = Protocol::UNKNOWN;
+  this->stock_ready_ = false;
   this->forced_mismatch_ = false;
   this->version_major_ = 0;
   this->version_minor_ = 0;
@@ -84,6 +90,7 @@ void ShellyDimmer::detect_firmware_() {
   const Detection d = detect(replied && this->detect_poll_len_ >= 0, static_cast<uint8_t>(this->detect_poll_len_),
                              this->configured_protocol_);
   this->forced_mismatch_ = d.forced_mismatch;
+  this->answered_protocol_ = d.answered;
   if (d.forced_mismatch) {
     ESP_LOGE(TAG, "Configured protocol '%s', but the STM32 answered with the other protocol; no commands are sent",
              protocol_to_string(this->configured_protocol_));
@@ -121,7 +128,7 @@ void ShellyDimmer::handle_firmware() {
 
   const FlashDecision decision =
       decide_flash(this->update_, this->firmware_type_, USE_SHD_FIRMWARE_MAJOR_VERSION,
-                   USE_SHD_FIRMWARE_MINOR_VERSION, this->protocol_, this->version_major_, this->version_minor_,
+                   USE_SHD_FIRMWARE_MINOR_VERSION, this->answered_protocol_, this->version_major_, this->version_minor_,
                    this->replace_stock_firmware_);
   switch (decision) {
     case FlashDecision::DISABLED:
@@ -160,6 +167,22 @@ void ShellyDimmer::handle_firmware() {
 }
 
 void ShellyDimmer::configure_dimmer_() {
+  if (this->protocol_ == Protocol::STOCK && !this->stock_ready_) {
+    const uint32_t start = millis();
+    while (true) {
+      this->send_command_(CMD_POLL, nullptr, 0);
+      if (this->stock_ready_ || millis() - start >= SHELLY_DIMMER_STOCK_READY_TIMEOUT) {
+        break;
+      }
+      App.feed_wdt();
+      delay(SHELLY_DIMMER_STOCK_READY_POLL);  // NOLINT
+    }
+    if (!this->stock_ready_) {
+      ESP_LOGW(TAG, "STM32 start-up calibration not finished; settings are sent once it reports ready");
+      return;
+    }
+    ESP_LOGD(TAG, "STM32 ready after %" PRIu32 " ms", millis() - start);
+  }
   this->send_settings_();
   // Do an immediate poll to refresh current state.
   this->send_command_(CMD_POLL, nullptr, 0);
@@ -188,12 +211,16 @@ void ShellyDimmer::setup() {
 
 void ShellyDimmer::update() {
   if (!this->configured_) {
-    // Retry the detection; it only sends polls.  A protocol mismatch is permanent.
-    if (!this->forced_mismatch_) {
+    // Retry the detection (polls only) or wait for the stock firmware to become ready.
+    // A protocol mismatch is permanent.
+    if (this->forced_mismatch_) {
+      return;
+    }
+    if (this->protocol_ == Protocol::UNKNOWN) {
       this->detect_firmware_();
-      if (this->protocol_ != Protocol::UNKNOWN) {
-        this->configure_dimmer_();
-      }
+    }
+    if (this->protocol_ != Protocol::UNKNOWN) {
+      this->configure_dimmer_();
     }
     return;
   }
@@ -578,6 +605,7 @@ bool ShellyDimmer::handle_stock_frame_(uint8_t cmd, const uint8_t *payload, uint
         return false;
       }
       const bool mains_60hz = (poll.flags & STOCK_FLAG_60HZ) != 0;
+      this->stock_ready_ = (poll.flags & STOCK_FLAG_READY) != 0;
       const float power = stock_power_watts(poll.power_raw, mains_60hz, this->stock_power_cal_);
 
       ESP_LOGD(TAG,

@@ -119,7 +119,11 @@ inline uint8_t switch_command(Protocol protocol) {
 
 /// Result of the start-up detection.
 struct Detection {
+  /// Protocol to use for commands (UNKNOWN: send nothing that changes the light).
   Protocol protocol{Protocol::UNKNOWN};
+  /// Protocol the firmware answered with, even when it is not used (forced mismatch).
+  /// The flash policy uses this, so a stock firmware is never mistaken for an empty STM32.
+  Protocol answered{Protocol::UNKNOWN};
   /// A protocol was forced in the configuration and the firmware speaks the other one.
   bool forced_mismatch{false};
 };
@@ -132,6 +136,7 @@ inline Detection detect(bool got_poll_reply, uint8_t poll_payload_len, Protocol 
   if (!got_poll_reply)
     return d;
   const Protocol answered = classify_poll_reply(poll_payload_len);
+  d.answered = answered;
   if (forced != Protocol::UNKNOWN && answered != Protocol::UNKNOWN && answered != forced) {
     d.forced_mismatch = true;
     return d;

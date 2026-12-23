@@ -68,7 +68,7 @@ Open points:
 
    ```yaml
    stock_power_calibration:
-     k_apparent: 123456      # your value
+     k_apparent: 123456      # your value (0 = not calibrated: no power value)
      # 60 Hz mains only:
      # corr60hz: 1000
      # bypass: false

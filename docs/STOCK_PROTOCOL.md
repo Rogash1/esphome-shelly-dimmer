@@ -28,13 +28,21 @@ replacement firmware.  The component therefore:
    state on a poll.  The reply length identifies the firmware (stock 16 bytes,
    replacement 17 bytes);
 2. asks for the version with the command of the identified protocol;
-3. sends settings and brightness only after that.
+3. with the stock firmware: keeps polling (up to 4 s) until the STM32 reports
+   that its start-up calibration is done (poll flag bit 15).  The stock firmware
+   calibrates the current-sensor offset, mains voltage and zero-cross input for
+   up to ~3 s after reset.  Shelly's own firmware also waits for this flag.  If
+   the flag does not come within 4 s, the component retries on every update
+   interval;
+4. sends settings and brightness only after that.
 
 If nothing answers, or the reply is not recognised, **no command that changes
 the light is sent**.  The component retries with polls on every update interval.
 `protocol: stock` / `protocol: replacement` makes a mismatch an error: the light is
 then not controlled at all.  The forced protocol is never used against a
-firmware that answered differently.
+firmware that answered differently.  For the flash decision, the component uses
+the protocol the STM32 actually answered with, so a stock firmware is never
+mistaken for an empty STM32.
 
 ## Commands used in stock mode
 | purpose | cmd | payload |
@@ -67,6 +75,13 @@ STM32 (if any) stays untouched.
 * **Validation:** the stock protocol support is derived from the source
   reconstruction and has not yet been confirmed on a device.
 
+## Flash size and OTA (ESP8266, 1 MB)
+With `update: true` the build embeds the 38.5 KB STM32 image.  On a 1 MB
+module an OTA needs the new firmware to fit into the space next to the running
+one, so a second equally large OTA may be refused (the device keeps its old
+firmware; nothing breaks).  Once a device reports 3.111, set `update: false`:
+the image is then no longer embedded.
+
 ## Electrical protection
 Protection stays in the STM32 firmware, unchanged:
 * **Over-current** (poll protection bit 4): the STM32 latches it and switches the
@@ -77,7 +92,10 @@ Protection stays in the STM32 firmware, unchanged:
 The component only reports them: warnings in the log and the optional
 `overcurrent` / `mains_fault` binary sensors.  It never clears a latch by itself.
 As in the stock firmware, the next brightness command from the user (Home
-Assistant, automation) clears the latch.  The component sends brightness
+Assistant, automation) clears the latch.  Turn the light off **without transition**
+in fault handlers (`transition_length: 0s`): every intermediate step of a
+transition is a brightness command that clears the latch and powers the load
+again at a lower level.  The component sends brightness
 commands only at start-up (after a reset, when the latch is clear) and on
 user request.
 

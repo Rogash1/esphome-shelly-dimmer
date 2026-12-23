@@ -26,7 +26,7 @@ uart:
   baud_rate: 115200
 
 external_components:
-  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0-rc.1
+  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0-rc.2
     components: [shelly_dimmer]
 
 # Reconstructed firmware: an image built from the source reconstruction.  It is

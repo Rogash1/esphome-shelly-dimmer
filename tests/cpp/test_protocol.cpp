@@ -71,9 +71,11 @@ static void test_detection_results() {
   CHECK(detect(true, 17, Protocol::REPLACEMENT).protocol == Protocol::REPLACEMENT);
   // Forced protocol disagrees: blocked, never overridden.
   Detection d = detect(true, 17, Protocol::STOCK);
-  CHECK(d.protocol == Protocol::UNKNOWN && d.forced_mismatch);
+  CHECK(d.protocol == Protocol::UNKNOWN && d.forced_mismatch && d.answered == Protocol::REPLACEMENT);
   d = detect(true, 16, Protocol::REPLACEMENT);
-  CHECK(d.protocol == Protocol::UNKNOWN && d.forced_mismatch);
+  CHECK(d.protocol == Protocol::UNKNOWN && d.forced_mismatch && d.answered == Protocol::STOCK);
+  // A forced mismatch on a stock device must still keep the stock firmware.
+  CHECK(decide_flash(true, FirmwareType::REPLACEMENT, 51, 7, d.answered, 0, 0, false) == FlashDecision::KEEP_STOCK);
 }
 
 static void test_command_maps() {

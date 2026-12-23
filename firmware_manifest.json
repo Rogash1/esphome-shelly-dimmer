@@ -2,7 +2,7 @@
   "schema": 1,
   "component": {
     "name": "shelly_dimmer",
-    "version": "1.0.0-rc.1",
+    "version": "1.0.0-rc.2",
     "based_on": "ESPHome 2026.12.2 (esphome/components/shelly_dimmer)",
     "esphome_min": "2026.12.2"
   },
