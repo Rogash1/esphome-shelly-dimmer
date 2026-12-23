@@ -9,6 +9,7 @@
 #endif
 
 #include <algorithm>
+#include <cinttypes>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -28,6 +29,24 @@ constexpr uint8_t SHELLY_DIMMER_PROTO_CMD_SWITCH = 0x01;
 constexpr uint8_t SHELLY_DIMMER_PROTO_CMD_POLL = 0x10;
 constexpr uint8_t SHELLY_DIMMER_PROTO_CMD_VERSION = 0x11;
 constexpr uint8_t SHELLY_DIMMER_PROTO_CMD_SETTINGS = 0x20;
+
+// Commands of the stock firmware (Shelly Dimmer 2 firmware 1.14.0, STM32 version 3.111).
+// Same frame format, different command map; see PROTOCOL.md of shelly-dimmer-stm32.
+constexpr uint8_t SHELLY_DIMMER_STOCK_CMD_VERSION = 0x01;
+constexpr uint8_t SHELLY_DIMMER_STOCK_CMD_SWITCH = 0x02;
+constexpr uint8_t SHELLY_DIMMER_STOCK_CMD_POLL = 0x10;
+constexpr uint8_t SHELLY_DIMMER_STOCK_CMD_SETTINGS = 0x20;
+constexpr uint8_t SHELLY_DIMMER_STOCK_CMD_SETTINGS_SIZE = 12;
+constexpr uint8_t SHELLY_DIMMER_STOCK_POLL_SIZE = 16;
+// Zero-cross debounce threshold x10 sent in the stock settings (firmware default: 10 samples).
+constexpr uint16_t SHELLY_DIMMER_STOCK_ZC_THRESHOLD_X10 = 100;
+// Stock poll: protection flags.
+constexpr uint16_t SHELLY_DIMMER_STOCK_PROT_MAINS_FREQUENCY = 1u << 0;
+constexpr uint16_t SHELLY_DIMMER_STOCK_PROT_OVERCURRENT = 1u << 4;
+// Stock poll: status flags.
+constexpr uint16_t SHELLY_DIMMER_STOCK_FLAG_LEADING_EDGE = 1u << 4;
+constexpr uint16_t SHELLY_DIMMER_STOCK_FLAG_60HZ = 1u << 5;
+constexpr uint16_t SHELLY_DIMMER_STOCK_FLAG_READY = 1u << 15;
 
 // Command payload sizes.
 constexpr uint8_t SHELLY_DIMMER_PROTO_CMD_SWITCH_SIZE = 2;
@@ -52,17 +71,66 @@ template<typename T, size_t N> constexpr size_t size(const T (& /*unused*/)[N]) 
 
 namespace esphome::shelly_dimmer {
 
+static const char *protocol_to_string(Protocol protocol) {
+  switch (protocol) {
+    case Protocol::REPLACEMENT:
+      return "replacement (v51.x)";
+    case Protocol::STOCK:
+      return "stock (3.111)";
+    default:
+      return "unknown";
+  }
+}
+
 bool ShellyDimmer::is_running_configured_version() const {
   return this->version_major_ == USE_SHD_FIRMWARE_MAJOR_VERSION &&
          this->version_minor_ == USE_SHD_FIRMWARE_MINOR_VERSION;
 }
 
+Protocol ShellyDimmer::active_protocol_() const {
+  if (this->protocol_ != Protocol::UNKNOWN) {
+    return this->protocol_;
+  }
+  if (this->configured_protocol_ != Protocol::UNKNOWN) {
+    return this->configured_protocol_;
+  }
+  // Nothing answered: assume the protocol of the configured firmware version.
+  return USE_SHD_FIRMWARE_MAJOR_VERSION == 3 ? Protocol::STOCK : Protocol::REPLACEMENT;
+}
+
+void ShellyDimmer::detect_firmware_() {
+  this->protocol_ = Protocol::UNKNOWN;
+  this->version_major_ = 0;
+  this->version_minor_ = 0;
+
+  // The replacement firmware's version command (0x11) is unknown to the stock firmware, which
+  // drops it without side effects, so it is always tried first.  The stock version command
+  // (0x01) means "switch" to the replacement firmware and is only sent when 0x11 got no reply.
+  if (this->configured_protocol_ != Protocol::STOCK) {
+    this->tx_protocol_ = Protocol::REPLACEMENT;
+    if (this->send_command_(SHELLY_DIMMER_PROTO_CMD_VERSION, nullptr, 0)) {
+      this->protocol_ = Protocol::REPLACEMENT;
+    }
+  }
+  if (this->protocol_ == Protocol::UNKNOWN && this->configured_protocol_ != Protocol::REPLACEMENT) {
+    this->tx_protocol_ = Protocol::STOCK;
+    if (this->send_command_(SHELLY_DIMMER_STOCK_CMD_VERSION, nullptr, 0)) {
+      this->protocol_ = Protocol::STOCK;
+    }
+  }
+  if (this->protocol_ == Protocol::UNKNOWN) {
+    ESP_LOGW(TAG, "STM32 did not answer a version request");
+  }
+  this->tx_protocol_ = this->active_protocol_();
+}
+
 void ShellyDimmer::handle_firmware() {
   // Reset the STM32 and check the firmware version.
   this->reset_(false);
-  this->send_command_(SHELLY_DIMMER_PROTO_CMD_VERSION, nullptr, 0);
-  ESP_LOGI(TAG, "STM32 current firmware version: %d.%d, desired version: %d.%d", this->version_major_,
-           this->version_minor_, USE_SHD_FIRMWARE_MAJOR_VERSION, USE_SHD_FIRMWARE_MINOR_VERSION);
+  this->detect_firmware_();
+  ESP_LOGI(TAG, "STM32 current firmware version: %d.%d (%s protocol), desired version: %d.%d", this->version_major_,
+           this->version_minor_, protocol_to_string(this->protocol_), USE_SHD_FIRMWARE_MAJOR_VERSION,
+           USE_SHD_FIRMWARE_MINOR_VERSION);
 
   if (!is_running_configured_version()) {
 #ifdef USE_SHD_FIRMWARE_DATA
@@ -73,12 +141,15 @@ void ShellyDimmer::handle_firmware() {
     }
 
     this->reset_(false);
-    this->send_command_(SHELLY_DIMMER_PROTO_CMD_VERSION, nullptr, 0);
+    this->detect_firmware_();
     if (!this->setup_check(is_running_configured_version(),
                            LOG_STR("STM32 firmware upgrade already performed, but version is still incorrect")))
       return;
 #else
     ESP_LOGW(TAG, "Firmware version mismatch, put 'update: true' in the yaml to flash an update.");
+    if (this->protocol_ != Protocol::UNKNOWN) {
+      ESP_LOGW(TAG, "Continuing with the detected %s protocol", protocol_to_string(this->protocol_));
+    }
 #endif
   }
 }
@@ -101,13 +172,14 @@ void ShellyDimmer::update() { this->send_command_(SHELLY_DIMMER_PROTO_CMD_POLL, 
 void ShellyDimmer::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "ShellyDimmer:\n"
+                "  Protocol: %s\n"
                 "  Leading Edge: %s\n"
                 "  Warmup Brightness: %d\n"
                 "  Minimum Brightness: %d\n"
                 "  Maximum Brightness: %d\n"
                 "  STM32 current firmware version: %d.%d\n"
                 "  STM32 required firmware version: %d.%d",
-                YESNO(this->leading_edge_), this->warmup_brightness_, this->min_brightness_, this->max_brightness_,
+                protocol_to_string(this->active_protocol_()), YESNO(this->leading_edge_), this->warmup_brightness_, this->min_brightness_, this->max_brightness_,
                 this->version_major_, this->version_minor_, USE_SHD_FIRMWARE_MAJOR_VERSION,
                 USE_SHD_FIRMWARE_MINOR_VERSION);
   LOG_PIN("  NRST Pin: ", this->pin_nrst_);
@@ -117,6 +189,12 @@ void ShellyDimmer::dump_config() {
   if (this->version_major_ != USE_SHD_FIRMWARE_MAJOR_VERSION ||
       this->version_minor_ != USE_SHD_FIRMWARE_MINOR_VERSION) {
     ESP_LOGE(TAG, "  Firmware version mismatch, put 'update: true' in the yaml to flash an update.");
+  }
+  if (this->active_protocol_() == Protocol::STOCK) {
+    if (this->voltage_sensor_ != nullptr || this->current_sensor_ != nullptr) {
+      ESP_LOGW(TAG, "  The stock firmware reports no voltage or current; those sensors stay empty.");
+    }
+    ESP_LOGCONFIG(TAG, "  Stock power scale: %f (raw power estimate x scale)", this->stock_power_scale_);
   }
 }
 
@@ -218,7 +296,9 @@ void ShellyDimmer::send_brightness_(uint16_t brightness) {
   };
   static_assert(size(payload) == SHELLY_DIMMER_PROTO_CMD_SWITCH_SIZE, "Invalid payload size");
 
-  this->send_command_(SHELLY_DIMMER_PROTO_CMD_SWITCH, payload, SHELLY_DIMMER_PROTO_CMD_SWITCH_SIZE);
+  const uint8_t cmd =
+      this->tx_protocol_ == Protocol::STOCK ? SHELLY_DIMMER_STOCK_CMD_SWITCH : SHELLY_DIMMER_PROTO_CMD_SWITCH;
+  this->send_command_(cmd, payload, SHELLY_DIMMER_PROTO_CMD_SWITCH_SIZE);
 
   this->brightness_ = brightness;
 }
@@ -232,6 +312,34 @@ void ShellyDimmer::send_settings_() {
   }
   const uint16_t brightness_int = this->convert_brightness_(brightness);
   ESP_LOGD(TAG, "Brightness update: %d (raw: %f)", brightness_int, brightness);
+
+  if (this->tx_protocol_ == Protocol::STOCK) {
+    // Stock layout: level, mode, ramp step, zero-cross threshold x10, warmup level, warmup ms.
+    // The level is sent as 0: the stock firmware acks a settings frame only when the level is
+    // applied directly, and a level that starts the warmup would get no ack.  The brightness
+    // follows with a switch command, as for the replacement firmware.
+    // A ramp step of 0 is outside 1..100 and keeps the firmware default (5).
+    const uint16_t mode = this->leading_edge_ ? 1 : 2;
+    const uint16_t threshold = SHELLY_DIMMER_STOCK_ZC_THRESHOLD_X10;
+    const uint8_t stock_payload[] = {
+        0x00,
+        0x00,
+        static_cast<uint8_t>(mode & 0xff),
+        static_cast<uint8_t>(mode >> 8),
+        static_cast<uint8_t>(fade_rate & 0xff),
+        static_cast<uint8_t>(fade_rate >> 8),
+        static_cast<uint8_t>(threshold & 0xff),
+        static_cast<uint8_t>(threshold >> 8),
+        static_cast<uint8_t>(this->warmup_brightness_ & 0xff),
+        static_cast<uint8_t>(this->warmup_brightness_ >> 8),
+        static_cast<uint8_t>(this->warmup_time_ & 0xff),
+        static_cast<uint8_t>(this->warmup_time_ >> 8),
+    };
+    static_assert(size(stock_payload) == SHELLY_DIMMER_STOCK_CMD_SETTINGS_SIZE, "Invalid payload size");
+    this->send_command_(SHELLY_DIMMER_STOCK_CMD_SETTINGS, stock_payload, SHELLY_DIMMER_STOCK_CMD_SETTINGS_SIZE);
+    this->send_brightness_(brightness_int);
+    return;
+  }
 
   const uint8_t payload[] = {
       // Brightness (%) * 10.
@@ -340,6 +448,10 @@ bool ShellyDimmer::handle_frame_(const uint8_t *frame) {
 
   const uint8_t *payload = frame + PayloadLength::PAYLOAD_AT;
 
+  if (this->tx_protocol_ == Protocol::STOCK) {
+    return this->handle_stock_frame_(cmd, payload, payload_len);
+  }
+
   // Handle response.
   switch (cmd) {
     case SHELLY_DIMMER_PROTO_CMD_POLL: {
@@ -402,6 +514,64 @@ bool ShellyDimmer::handle_frame_(const uint8_t *frame) {
     }
     case SHELLY_DIMMER_PROTO_CMD_SWITCH:
     case SHELLY_DIMMER_PROTO_CMD_SETTINGS: {
+      return payload_len >= 1 && payload[0] == 0x01;
+    }
+    default: {
+      return false;
+    }
+  }
+}
+
+bool ShellyDimmer::handle_stock_frame_(uint8_t cmd, const uint8_t *payload, uint8_t payload_len) {
+  switch (cmd) {
+    case SHELLY_DIMMER_STOCK_CMD_VERSION: {
+      // {0x6f, 0x03}: minor 111, major 3.
+      if (payload_len < 2) {
+        return false;
+      }
+      this->version_minor_ = payload[0];
+      this->version_major_ = payload[1];
+      return true;
+    }
+    case SHELLY_DIMMER_STOCK_CMD_POLL: {
+      if (payload_len < SHELLY_DIMMER_STOCK_POLL_SIZE) {
+        return false;
+      }
+      const uint16_t protection = encode_uint16(payload[1], payload[0]);
+      const int16_t level = static_cast<int16_t>(encode_uint16(payload[3], payload[2]));
+      const uint32_t power_raw = encode_uint32(payload[9], payload[8], payload[7], payload[6]);
+      const uint16_t flags = encode_uint16(payload[11], payload[10]);
+      const float power = static_cast<float>(power_raw) * this->stock_power_scale_;
+
+      ESP_LOGD(TAG,
+               "Got stock dimmer data:\n"
+               "  Level:        %d\n"
+               "  Power (raw):  %" PRIu32 "\n"
+               "  Power:        %f\n"
+               "  Protection:   0x%04x\n"
+               "  Flags:        0x%04x (leading edge %s, 60 Hz %s, ready %s)",
+               level, power_raw, power, protection, flags, YESNO(flags & SHELLY_DIMMER_STOCK_FLAG_LEADING_EDGE),
+               YESNO(flags & SHELLY_DIMMER_STOCK_FLAG_60HZ), YESNO(flags & SHELLY_DIMMER_STOCK_FLAG_READY));
+
+      // The firmware switches the output off by itself on these faults; report them once.
+      if (protection != this->last_protection_flags_) {
+        if (protection & SHELLY_DIMMER_STOCK_PROT_OVERCURRENT) {
+          ESP_LOGW(TAG, "STM32 reports over-current protection");
+        }
+        if (protection & SHELLY_DIMMER_STOCK_PROT_MAINS_FREQUENCY) {
+          ESP_LOGW(TAG, "STM32 reports a mains frequency fault");
+        }
+        if (protection == 0) {
+          ESP_LOGI(TAG, "STM32 protection flags cleared");
+        }
+        this->last_protection_flags_ = protection;
+      }
+
+      PUBLISH_STATE(this->power_sensor_, power);
+      return true;
+    }
+    case SHELLY_DIMMER_STOCK_CMD_SWITCH:
+    case SHELLY_DIMMER_STOCK_CMD_SETTINGS: {
       return payload_len >= 1 && payload[0] == 0x01;
     }
     default: {

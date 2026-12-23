@@ -38,13 +38,34 @@ CONF_UPDATE = "update"
 CONF_LEADING_EDGE = "leading_edge"
 CONF_WARMUP_BRIGHTNESS = "warmup_brightness"
 CONF_BRIGHTNESS_TRANSFORM = "brightness_transform"
+CONF_PROTOCOL = "protocol"
+CONF_STOCK_POWER_SCALE = "stock_power_scale"
 # CONF_WARMUP_TIME = "warmup_time"
 
 
 CONF_NRST_PIN = "nrst_pin"
 CONF_BOOT0_PIN = "boot0_pin"
 
+Protocol = shelly_dimmer_ns.enum("Protocol", is_class=True)
+PROTOCOLS = {
+    "auto": Protocol.UNKNOWN,
+    "replacement": Protocol.REPLACEMENT,
+    "stock": Protocol.STOCK,
+}
+
+# Version reported by the stock STM32 firmware of Shelly Dimmer 2 firmware 1.14.0.
+STOCK_FIRMWARE_VERSION = "3.111"
+# `firmware: stock` keeps the stock STM32 firmware: version 3.111, never flashed.
+FIRMWARE_ALIASES = {"stock": STOCK_FIRMWARE_VERSION}
+
 KNOWN_FIRMWARE = {
+    # Source reconstruction of the stock STM32 firmware, byte-identical to the image in
+    # Shelly Dimmer 2 firmware 1.14.0.  A device that already runs the stock firmware
+    # reports the same version and is therefore never reflashed.
+    STOCK_FIRMWARE_VERSION: (
+        "https://github.com/Rogash1/shelly-dimmer-stm32/releases/download/v1.14.0-reconstructed/shelly-dimmer2-stm32-v1.14.0-reconstructed.bin",
+        "2857249f84ac13ff46057a69ed1945a5750514203aa101e9b0e666f986a128d5",
+    ),
     "51.5": (
         "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.5/shelly-dimmer-stm32_v51.5.bin",
         "553fc1d78ed113227af7683eaa9c26189a961c4ea9a48000fb5aa8f8ac5d7b60",
@@ -125,7 +146,9 @@ def _extract_firmware_ref(entry: ConfigType) -> RemoteFile | None:
         return None
     url = firmware.get(CONF_URL)
     sha = firmware.get(CONF_SHA256)
-    if url is None and (known := KNOWN_FIRMWARE.get(str(firmware.get(CONF_VERSION)))):
+    version = str(firmware.get(CONF_VERSION))
+    version = FIRMWARE_ALIASES.get(version.lower(), version)
+    if url is None and (known := KNOWN_FIRMWARE.get(version)):
         url, sha = known
     if not isinstance(url, str):
         return None
@@ -150,6 +173,11 @@ PREFETCH_FILES = external_files.single_stage_prefetch(_extract_firmware_ref)
 
 def validate_firmware(value: ConfigType) -> ConfigType:
     config = value.copy()
+    if CONF_URL not in config and not config[CONF_UPDATE]:
+        # Nothing is flashed, so no image is needed: only the version is compared.
+        if known := KNOWN_FIRMWARE.get(config[CONF_VERSION]):
+            config[CONF_URL], config[CONF_SHA256] = known
+        return config
     if CONF_URL not in config:
         try:
             config[CONF_URL], config[CONF_SHA256] = KNOWN_FIRMWARE[config[CONF_VERSION]]
@@ -169,8 +197,22 @@ def validate_sha256(value: Any) -> str:
 
 
 def validate_version(value: str) -> str:
+    value = cv.string(value)
+    value = FIRMWARE_ALIASES.get(value.lower(), value)
     parse_firmware_version(value)
     return value
+
+
+def validate_protocol(config: ConfigType) -> ConfigType:
+    major, _ = parse_firmware_version(config[CONF_FIRMWARE][CONF_VERSION])
+    expected = "stock" if major == 3 else "replacement"
+    protocol = config[CONF_PROTOCOL]
+    if protocol != "auto" and protocol != expected and config[CONF_FIRMWARE][CONF_UPDATE]:
+        raise cv.Invalid(
+            f"'{CONF_PROTOCOL}: {protocol}' does not match firmware "
+            f"{config[CONF_FIRMWARE][CONF_VERSION]}, which uses the {expected} protocol"
+        )
+    return config
 
 
 CONFIG_SCHEMA = (
@@ -187,6 +229,10 @@ CONFIG_SCHEMA = (
                 validate_firmware,  # converts a simple version key to generate the full url
                 key=CONF_VERSION,
             ),
+            # auto: detect the STM32 firmware at start-up (replacement first, then stock).
+            cv.Optional(CONF_PROTOCOL, default="auto"): cv.one_of(*PROTOCOLS, lower=True),
+            # The stock firmware reports a raw power estimate with an unknown scale.
+            cv.Optional(CONF_STOCK_POWER_SCALE, default=1.0): cv.float_,
             cv.Optional(CONF_NRST_PIN, default="GPIO5"): pins.gpio_output_pin_schema,
             cv.Optional(CONF_BOOT0_PIN, default="GPIO4"): pins.gpio_output_pin_schema,
             cv.Optional(CONF_LEADING_EDGE, default=False): cv.boolean,
@@ -212,6 +258,7 @@ CONFIG_SCHEMA = (
     )
     .extend(cv.polling_component_schema("10s"))
     .extend(uart.UART_DEVICE_SCHEMA)
+    .add_extra(validate_protocol)
 )
 
 FINAL_VALIDATE_SCHEMA = uart.final_validate_device_schema(
@@ -245,6 +292,8 @@ async def to_code(config: ConfigType) -> None:
     await cg.add_pin(var.set_nrst_pin, config[CONF_NRST_PIN])
     await cg.add_pin(var.set_boot0_pin, config[CONF_BOOT0_PIN])
 
+    cg.add(var.set_protocol(PROTOCOLS[config[CONF_PROTOCOL]]))
+    cg.add(var.set_stock_power_scale(config[CONF_STOCK_POWER_SCALE]))
     cg.add(var.set_leading_edge(config[CONF_LEADING_EDGE]))
     cg.add(var.set_warmup_brightness(config[CONF_WARMUP_BRIGHTNESS]))
     if CONF_BRIGHTNESS_TRANSFORM in config:

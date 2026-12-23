@@ -15,13 +15,22 @@
 
 namespace esphome::shelly_dimmer {
 
+/// Host protocol spoken by the STM32 firmware.
+enum class Protocol : uint8_t {
+  UNKNOWN = 0,
+  /// Open-source replacement firmware (jamesturton/shelly-dimmer-stm32, v51.x).
+  REPLACEMENT = 1,
+  /// Stock firmware shipped with Shelly Dimmer 2 firmware 1.14.0 (version 3.111).
+  STOCK = 2,
+};
+
 class ShellyDimmer final : public PollingComponent, public light::LightOutput, public uart::UARTDevice {
   SUB_SENSOR(power)
   SUB_SENSOR(voltage)
   SUB_SENSOR(current)
 
  private:
-  // Holds the largest reply, a 24 byte poll
+  // Holds the largest reply, a 24 byte poll (stock firmware: 23 bytes)
   static constexpr uint16_t SHELLY_DIMMER_BUFFER_SIZE = 32;
   static constexpr uint8_t SHELLY_DIMMER_PROTO_START_BYTE = 0x01;
   static constexpr uint8_t SHELLY_DIMMER_PROTO_END_BYTE = 0x04;
@@ -53,6 +62,12 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   void set_fade_rate(uint16_t fade_rate) { this->fade_rate_ = fade_rate; }
   void set_min_brightness(uint16_t min_brightness) { this->min_brightness_ = min_brightness; }
   void set_max_brightness(uint16_t max_brightness) { this->max_brightness_ = max_brightness; }
+  /// Multiplier for the raw power estimate reported by the stock firmware.
+  void set_stock_power_scale(float scale) { this->stock_power_scale_ = scale; }
+  /// Protocol to use: UNKNOWN = detect at start-up (default), or force one.
+  void set_protocol(Protocol protocol) { this->configured_protocol_ = protocol; }
+  /// Protocol detected at start-up.
+  Protocol get_protocol() const { return this->protocol_; }
   /// Optional user curve applied to the relative brightness before the min/max mapping.
   void set_brightness_transform(std::function<std::optional<float>(float)> transform) {
     this->brightness_transform_ = std::move(transform);
@@ -68,9 +83,13 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   using Frame = FrameFormat<FrameHeader<SHELLY_DIMMER_PROTO_START_BYTE>, PayloadLength>;
   LengthFrameReader<SHELLY_DIMMER_BUFFER_SIZE, Frame> reader_;
 
-  // Firmware version.
-  uint8_t version_major_;
-  uint8_t version_minor_;
+  // Firmware version and protocol detected at start-up.
+  uint8_t version_major_{0};
+  uint8_t version_minor_{0};
+  Protocol protocol_{Protocol::UNKNOWN};
+  Protocol configured_protocol_{Protocol::UNKNOWN};
+  // Protocol used to interpret the reply to the command in flight.
+  Protocol tx_protocol_{Protocol::UNKNOWN};
 
   // Configuration.
   bool leading_edge_{false};
@@ -79,6 +98,8 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   uint16_t fade_rate_{0};
   uint16_t min_brightness_{0};
   uint16_t max_brightness_{1000};
+  float stock_power_scale_{1.0f};
+  uint16_t last_protection_flags_{0};
 
   std::function<std::optional<float>(float)> brightness_transform_{};
   light::LightState *state_{nullptr};
@@ -94,6 +115,15 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
 
   /// Sends dimmer configuration.
   void send_settings_();
+
+  /// Protocol used for commands: the detected one, else the configured one.
+  Protocol active_protocol_() const;
+
+  /// Queries the firmware version, detecting the protocol (replacement first, then stock).
+  void detect_firmware_();
+
+  /// Handles a reply of the stock firmware.
+  bool handle_stock_frame_(uint8_t cmd, const uint8_t *payload, uint8_t payload_len);
 
   /// Performs a firmware upgrade.
   bool upgrade_firmware_();
