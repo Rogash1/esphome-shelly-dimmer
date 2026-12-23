@@ -9,6 +9,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 
@@ -196,6 +197,15 @@ uint16_t ShellyDimmer::convert_brightness_(float brightness) {
   if (brightness == 0.0f) {
     return 0;
   }
+
+  // Apply the optional user calibration before the physical min/max mapping.
+  if (this->brightness_transform_) {
+    const std::optional<float> transformed = this->brightness_transform_(brightness);
+    if (transformed.has_value() && std::isfinite(*transformed)) {
+      brightness = *transformed;
+    }
+  }
+  brightness = clamp(brightness, 0.0f, 1.0f);
 
   return remap<uint16_t, float>(brightness, 0.0f, 1.0f, this->min_brightness_, this->max_brightness_);
 }

@@ -37,6 +37,7 @@ CONF_UPDATE = "update"
 
 CONF_LEADING_EDGE = "leading_edge"
 CONF_WARMUP_BRIGHTNESS = "warmup_brightness"
+CONF_BRIGHTNESS_TRANSFORM = "brightness_transform"
 # CONF_WARMUP_TIME = "warmup_time"
 
 
@@ -190,6 +191,9 @@ CONFIG_SCHEMA = (
             cv.Optional(CONF_BOOT0_PIN, default="GPIO4"): pins.gpio_output_pin_schema,
             cv.Optional(CONF_LEADING_EDGE, default=False): cv.boolean,
             cv.Optional(CONF_WARMUP_BRIGHTNESS, default=100): cv.uint16_t,
+            # Optional user curve f(x) -> optional<float>, applied to the relative
+            # brightness (0..1) before the min/max mapping.
+            cv.Optional(CONF_BRIGHTNESS_TRANSFORM): cv.returning_lambda,
             # cv.Optional(CONF_WARMUP_TIME, default=20): cv.uint16_t,
             cv.Optional(CONF_MIN_BRIGHTNESS, default=0): cv.uint16_t,
             cv.Optional(CONF_MAX_BRIGHTNESS, default=1000): cv.uint16_t,
@@ -243,6 +247,13 @@ async def to_code(config: ConfigType) -> None:
 
     cg.add(var.set_leading_edge(config[CONF_LEADING_EDGE]))
     cg.add(var.set_warmup_brightness(config[CONF_WARMUP_BRIGHTNESS]))
+    if CONF_BRIGHTNESS_TRANSFORM in config:
+        lam = await cg.process_lambda(
+            config[CONF_BRIGHTNESS_TRANSFORM],
+            [(cg.float_, "x")],
+            return_type=cg.optional.template(cg.float_),
+        )
+        cg.add(var.set_brightness_transform(lam))
     # cg.add(var.set_warmup_time(config[CONF_WARMUP_TIME]))
     cg.add(var.set_min_brightness(config[CONF_MIN_BRIGHTNESS]))
     cg.add(var.set_max_brightness(config[CONF_MAX_BRIGHTNESS]))

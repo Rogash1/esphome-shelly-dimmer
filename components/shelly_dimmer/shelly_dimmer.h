@@ -10,6 +10,9 @@
 
 #include "esphome/core/frame_reader.h"
 
+#include <functional>
+#include <optional>
+
 namespace esphome::shelly_dimmer {
 
 class ShellyDimmer final : public PollingComponent, public light::LightOutput, public uart::UARTDevice {
@@ -50,6 +53,10 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   void set_fade_rate(uint16_t fade_rate) { this->fade_rate_ = fade_rate; }
   void set_min_brightness(uint16_t min_brightness) { this->min_brightness_ = min_brightness; }
   void set_max_brightness(uint16_t max_brightness) { this->max_brightness_ = max_brightness; }
+  /// Optional user curve applied to the relative brightness before the min/max mapping.
+  void set_brightness_transform(std::function<std::optional<float>(float)> transform) {
+    this->brightness_transform_ = std::move(transform);
+  }
 
  protected:
   GPIOPin *pin_nrst_;
@@ -73,6 +80,7 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   uint16_t min_brightness_{0};
   uint16_t max_brightness_{1000};
 
+  std::function<std::optional<float>(float)> brightness_transform_{};
   light::LightState *state_{nullptr};
 
   bool ready_{false};
