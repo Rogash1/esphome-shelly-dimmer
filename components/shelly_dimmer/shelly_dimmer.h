@@ -12,6 +12,7 @@
 
 #include "esphome/core/frame_reader.h"
 
+#include "brightness.h"
 #include "shelly_protocol.h"
 
 #include <functional>
@@ -20,6 +21,7 @@
 namespace esphome::shelly_dimmer {
 
 using proto::FirmwareType;
+using proto::Model;
 using proto::Protocol;
 
 class ShellyDimmer final : public PollingComponent, public light::LightOutput, public uart::UARTDevice {
@@ -28,10 +30,13 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   SUB_SENSOR(current)
   /// Stock firmware only: uncalibrated power estimate (no unit), for calibrating k_apparent.
   SUB_SENSOR(power_raw)
-  /// Stock firmware only: over-current protection latched by the STM32.
-  SUB_BINARY_SENSOR(overcurrent)
+  /// Stock firmware only: protection fault latched by the STM32 (poll bit 4, ADC peak limit;
+  /// YAML key protection_fault, formerly overcurrent).
+  SUB_BINARY_SENSOR(protection_fault)
   /// Stock firmware only: mains frequency fault latched by the STM32.
   SUB_BINARY_SENSOR(mains_fault)
+  /// Dimmer 1 only: the STM32's half-wave imbalance error (Shelly treats it as overpower).
+  SUB_BINARY_SENSOR(load_error)
 
  private:
   // Holds the largest reply, a 24 byte poll (stock firmware: 23 bytes)
@@ -81,6 +86,11 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
     this->stock_power_cal_ = {k_apparent, corr60hz, bypass};
   }
 
+  /// Device model (default Dimmer 2).
+  void set_model(Model model) { this->model_ = model; }
+  /// Dimmer 1: power_W = k_pulse / pulse period.
+  void set_d1_k_pulse(uint32_t k_pulse) { this->d1_k_pulse_ = k_pulse; }
+
   /// Protocol detected at start-up.
   Protocol get_protocol() const { return this->protocol_; }
 
@@ -107,6 +117,9 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   int16_t detect_poll_len_{-1};
 
   // Configuration.
+  Model model_{Model::DIMMER_2};
+  uint32_t d1_k_pulse_{proto::D1_DEFAULT_K_PULSE};
+  uint16_t last_d1_error_{0};
   FirmwareType firmware_type_{FirmwareType::REPLACEMENT};
   bool update_{false};
   bool replace_stock_firmware_{false};
@@ -122,7 +135,7 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   // Stock firmware: start-up calibration finished (poll flag bit 15).
   bool stock_ready_{false};
 
-  std::function<std::optional<float>(float)> brightness_transform_{};
+  BrightnessTransform brightness_transform_{};
   light::LightState *state_{nullptr};
 
   // Record of an image this node flashed, kept in the ESP8266 preferences.  The stock and the
@@ -160,8 +173,19 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   /// firmware this waits until the STM32 reports that its start-up calibration is done.
   void configure_dimmer_();
 
+  /// Bounded identification (polls and version queries only).  True when protocol and version
+  /// are known; the allowlist decides afterwards.
+  bool identify_();
+  /// Allowlist entry of the running coprocessor firmware, or nullptr.
+  const compat::Entry *running_entry_() const;
+  /// Logs the rejection with all diagnostics and fails the component permanently.
+  void fail_setup_(const char *reason);
+
   /// Handles a reply of the stock firmware.
   bool handle_stock_frame_(uint8_t cmd, const uint8_t *payload, uint8_t payload_len);
+
+  /// Handles a poll reply of the Dimmer 1 stock firmware.
+  bool handle_d1_poll_(const uint8_t *payload, uint8_t payload_len);
 
   /// Describes where a running 3.111 image came from, as far as this node knows.
   const char *image_origin_() const;

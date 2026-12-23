@@ -1,0 +1,426 @@
+{
+  "schema": 2,
+  "component": {
+    "name": "shelly_dimmer",
+    "version": "1.1.0-rc.1",
+    "based_on": "ESPHome 2026.12.2 (esphome/components/shelly_dimmer)",
+    "esphome_min": "2026.12.2"
+  },
+  "policy": {
+    "compatibility_key": "model + coprocessor protocol + exact coprocessor firmware version",
+    "unknown_firmware": "setup fails (mark_failed); no configuration, switching, calibration or flashing; no bypass option",
+    "esp_package_versions": "informational provenance only, never a runtime criterion"
+  },
+  "models": {
+    "dimmer2": {
+      "name": "Shelly Dimmer 2 (SHDM-2)",
+      "esp": "ESP8266",
+      "coprocessor_family": "stm32f0-shdm2",
+      "uart_baud": 115200,
+      "backend": "ShellyDimmer",
+      "support": "hardware-validated (stock 3.111)"
+    },
+    "dimmer1": {
+      "name": "Shelly Dimmer 1 (SHDM-1)",
+      "esp": "ESP8266",
+      "coprocessor_family": "stm32f0-shdm1",
+      "uart_baud": 115200,
+      "backend": "ShellyDimmer",
+      "support": "software-tested only"
+    },
+    "dimmer_gen3": {
+      "name": "Shelly Dimmer Gen3",
+      "esp": "ESP32-C3",
+      "coprocessor_family": "stm32g0-stes",
+      "uart_baud": 57600,
+      "backend": "ShellyStesDimmer",
+      "support": "software-tested only"
+    },
+    "dimmer_gen4": {
+      "name": "Shelly Dimmer Gen4 (incl. Zigbee build hardware)",
+      "esp": "ESP32-C6",
+      "coprocessor_family": "stm32g0-stes",
+      "uart_baud": 57600,
+      "backend": "ShellyStesDimmer",
+      "support": "software-tested only"
+    },
+    "dimmer_gen4_us": {
+      "name": "Shelly Dimmer Gen4 US (incl. Zigbee build hardware)",
+      "esp": "ESP32-C6",
+      "coprocessor_family": "stm32g0-stes",
+      "uart_baud": 57600,
+      "backend": "ShellyStesDimmer",
+      "support": "software-tested only"
+    },
+    "pro_dimmer_1pm": {
+      "name": "Shelly Pro Dimmer 1PM",
+      "esp": "ESP32",
+      "coprocessor_family": null,
+      "support": "not supported: no dimmer coprocessor (separate work package)"
+    },
+    "pro_dimmer_2pm": {
+      "name": "Shelly Pro Dimmer 2PM",
+      "esp": "ESP32",
+      "coprocessor_family": null,
+      "support": "not supported: no dimmer coprocessor (separate work package)"
+    }
+  },
+  "coprocessor_firmware": [
+    {
+      "id": "d2-stock-3.111",
+      "models": [
+        "dimmer2"
+      ],
+      "family": "stm32f0-shdm2",
+      "protocol": "shelly-stock",
+      "version": "3.111",
+      "sha256": [
+        "2857249f84ac13ff46057a69ed1945a5750514203aa101e9b0e666f986a128d5"
+      ],
+      "size": 38528,
+      "images": [
+        {
+          "type": "stock",
+          "sha256": "2857249f84ac13ff46057a69ed1945a5750514203aa101e9b0e666f986a128d5",
+          "redistributable": false,
+          "flash": "only from an image the user provides (path/url) that matches sha256",
+          "source": {
+            "vendor": "Shelly (Allterco Robotics)",
+            "package": "SHDM-2 firmware 20230913-114008/v1.14.0-gcb84623",
+            "url": "http://firmware.shelly.cloud/gen1/SHDM-2.zip",
+            "package_sha256": "6d2974aa2a8fc41b9238fb7c4332e707b696c32f78d299c72de543b29077485e",
+            "location": "dimmer-l51-1.0/fs.bin, SPIFFS file stm.bin",
+            "extract": "tools/extract_stock_firmware.py"
+          }
+        },
+        {
+          "type": "reconstructed",
+          "sha256": "2857249f84ac13ff46057a69ed1945a5750514203aa101e9b0e666f986a128d5",
+          "redistributable": false,
+          "flash": "only a local build that is byte-identical to stock-3.111; any other build is refused",
+          "source": {
+            "project": "Rogash1/shelly-dimmer-stm32, tag v1.14.0-reconstruction.1 (sources published; build it locally, no binary image is distributed)",
+            "toolchain": "GNU Arm Embedded 10-2020-q4-major (GCC 10.2.1), STM32CubeF0 HAL 1.7.3"
+          },
+          "notes": "Byte-identical to stock-3.111, so it runs exactly like the validated stock firmware; flashing it with this component has not been tested on hardware. The component records whether it flashed the image itself."
+        }
+      ],
+      "features": {
+        "power": "only with stock_power_calibration (k_apparent, per device)",
+        "power_raw": "yes (no unit)",
+        "voltage": "no",
+        "current": "no",
+        "overcurrent": "yes",
+        "mains_fault": "yes"
+      },
+      "hardware_validation": {
+        "validated": true,
+        "date": "2026-12-23",
+        "devices": 1,
+        "scope": "factory stock STM32 firmware: protocol detection, configuration after the ready flag, switching and dimming from Home Assistant, protection sensors, power_raw and power with k_apparent; accepted by the device owner",
+        "not_covered": "flashing the stock image with update: true; 60 Hz mains; factory k_apparent values"
+      },
+      "provenance": [
+        {
+          "package": "SHDM-2",
+          "esp_version": "1.14.0",
+          "build": "20230913-114008/v1.14.0-gcb84623",
+          "package_sha256": "6d2974aa2a8fc41b9238fb7c4332e707b696c32f78d299c72de543b29077485e"
+        }
+      ]
+    },
+    {
+      "id": "d2-replacement-51.5",
+      "models": [
+        "dimmer2"
+      ],
+      "family": "stm32f0-shdm2",
+      "protocol": "shelly-replacement",
+      "version": "51.5",
+      "sha256": [
+        "553fc1d78ed113227af7683eaa9c26189a961c4ea9a48000fb5aa8f8ac5d7b60"
+      ],
+      "images": [
+        {
+          "type": "replacement",
+          "sha256": "553fc1d78ed113227af7683eaa9c26189a961c4ea9a48000fb5aa8f8ac5d7b60",
+          "url": "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.5/shelly-dimmer-stm32_v51.5.bin",
+          "license": "GPL-3.0",
+          "redistributable": true
+        }
+      ],
+      "features": {
+        "power": "yes",
+        "voltage": "yes",
+        "current": "yes"
+      },
+      "hardware_validation": {
+        "validated": false,
+        "note": "upstream ESPHome firmware; not re-validated by this project"
+      },
+      "provenance": [
+        {
+          "source": "jamesturton/shelly-dimmer-stm32",
+          "release": "v51.5"
+        }
+      ]
+    },
+    {
+      "id": "d2-replacement-51.6",
+      "models": [
+        "dimmer2"
+      ],
+      "family": "stm32f0-shdm2",
+      "protocol": "shelly-replacement",
+      "version": "51.6",
+      "sha256": [
+        "eda483e111c914723a33f5088f1397d5c0b19333db4a88dc965636b976c16c36"
+      ],
+      "images": [
+        {
+          "type": "replacement",
+          "sha256": "eda483e111c914723a33f5088f1397d5c0b19333db4a88dc965636b976c16c36",
+          "url": "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.6/shelly-dimmer-stm32_v51.6.bin",
+          "license": "GPL-3.0",
+          "redistributable": true
+        }
+      ],
+      "features": {
+        "power": "yes",
+        "voltage": "yes",
+        "current": "yes"
+      },
+      "hardware_validation": {
+        "validated": false,
+        "note": "upstream ESPHome firmware; not re-validated by this project"
+      },
+      "provenance": [
+        {
+          "source": "jamesturton/shelly-dimmer-stm32",
+          "release": "v51.6"
+        }
+      ],
+      "default_config": true
+    },
+    {
+      "id": "d2-replacement-51.7",
+      "models": [
+        "dimmer2"
+      ],
+      "family": "stm32f0-shdm2",
+      "protocol": "shelly-replacement",
+      "version": "51.7",
+      "sha256": [
+        "7a20f1c967c469917368a79bc56498009045237080408cef7190743e08031889"
+      ],
+      "images": [
+        {
+          "type": "replacement",
+          "sha256": "7a20f1c967c469917368a79bc56498009045237080408cef7190743e08031889",
+          "url": "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.7/shelly-dimmer-stm32_v51.7.bin",
+          "license": "GPL-3.0",
+          "redistributable": true
+        }
+      ],
+      "features": {
+        "power": "yes",
+        "voltage": "yes",
+        "current": "yes"
+      },
+      "hardware_validation": {
+        "validated": false,
+        "note": "upstream ESPHome firmware; not re-validated by this project"
+      },
+      "provenance": [
+        {
+          "source": "jamesturton/shelly-dimmer-stm32",
+          "release": "v51.7"
+        }
+      ]
+    },
+    {
+      "id": "d1-stock-2.58",
+      "models": [
+        "dimmer1"
+      ],
+      "family": "stm32f0-shdm1",
+      "protocol": "shelly-stock",
+      "version": "2.58",
+      "sha256": [
+        "b0cb3aae54ae015356e3bd8a190b671a776e7dc7c34003c61c995e7129ab9c42"
+      ],
+      "size": 24308,
+      "images": [
+        {
+          "type": "stock",
+          "sha256": "b0cb3aae54ae015356e3bd8a190b671a776e7dc7c34003c61c995e7129ab9c42",
+          "redistributable": false,
+          "flash": "never: the component has no flashing path for this model"
+        }
+      ],
+      "features": {
+        "power": "yes: k_pulse / pulse period (k_pulse default 1925000, Shelly's factory value)",
+        "power_raw": "yes (pulse period, no unit)",
+        "voltage": "no",
+        "current": "no",
+        "load_error": "yes"
+      },
+      "hardware_validation": {
+        "validated": false
+      },
+      "provenance": [
+        {
+          "package": "SHDM-1",
+          "esp_version": "1.14.0",
+          "build": "20230913-113908/v1.14.0-gcb84623",
+          "package_sha256": "b9a5fc22c1bdf9bada0c720dac90075f909a0cc6db73c01bb3af871e15321a99",
+          "location": "SPIFFS stm.bin"
+        }
+      ]
+    },
+    {
+      "id": "stes-eu-0.20",
+      "models": [
+        "dimmer_gen3",
+        "dimmer_gen4"
+      ],
+      "family": "stm32g0-stes",
+      "protocol": "stes",
+      "version": "0.20",
+      "version_note": "STES version reply bytes [0, 20]",
+      "sha256": [
+        "2ed20aab9f1316ed8b0f157105c3576a1ea3a6b33ca8e729dccde0f27d6d6dff"
+      ],
+      "size": 62224,
+      "images": [
+        {
+          "type": "stock",
+          "sha256": "2ed20aab9f1316ed8b0f157105c3576a1ea3a6b33ca8e729dccde0f27d6d6dff",
+          "redistributable": false,
+          "flash": "never: the component has no flashing path for this model"
+        }
+      ],
+      "features": {
+        "power": "0.1 W",
+        "voltage": "1 V",
+        "current": "1 mA",
+        "conditions": [
+          "overtemperature",
+          "protection_latch",
+          "undervoltage",
+          "uncalibrated",
+          "calibrating",
+          "no_sync",
+          "no_load"
+        ]
+      },
+      "hardware_validation": {
+        "validated": false
+      },
+      "provenance": [
+        {
+          "package": "DimmerG3",
+          "esp_version": "2.2.2",
+          "build": "20261222-112026/2.2.2-gf206e06",
+          "package_sha256": "c805a1d871c270d727604be2a9a23a40e899e2e8ea5bb32f31e27775f06c4793",
+          "location": "LittleFS lpsu.bin"
+        },
+        {
+          "package": "DimmerG3",
+          "esp_version": "2.3.0-beta1",
+          "build": "20261222-135032/2.3.0-beta1-gd9f189b",
+          "package_sha256": "f825b6cba4da8501f21a0e3e6ee2906131fac438a64a74dec1614224920b89fa",
+          "location": "LittleFS lpsu.bin"
+        },
+        {
+          "package": "DimmerG4",
+          "esp_version": "2.2.2",
+          "build": "20261222-112027/2.2.2-gf206e06",
+          "package_sha256": "e56751818c935f94dc585a6aacca38379f3e8d99c9033fb1bb35c354f565134d",
+          "location": "LittleFS lpsu.bin"
+        },
+        {
+          "package": "DimmerG4",
+          "esp_version": "2.3.0-beta1",
+          "build": "20261222-134942/2.3.0-beta1-gd9f189b",
+          "package_sha256": "d9c8d944974a215f8f58c9974b2d9c8817010959873e5b0c9eaa74fedbbf20cc",
+          "location": "LittleFS lpsu.bin"
+        },
+        {
+          "package": "DimmerG4ZB",
+          "esp_version": "2.2.2",
+          "build": "20261222-111919/2.2.2-gf206e06",
+          "package_sha256": "66e26e28c7d2806a46575ad093112c781e9e0413d21df32d8b5718c7208a971d",
+          "location": "LittleFS lpsu.bin"
+        }
+      ]
+    },
+    {
+      "id": "stes-us-60.20",
+      "models": [
+        "dimmer_gen4_us"
+      ],
+      "family": "stm32g0-stes",
+      "protocol": "stes",
+      "version": "60.20",
+      "version_note": "STES version reply bytes [60, 20]",
+      "sha256": [
+        "7ec12520e3795b026f0b655c7744cb9a9d6946f8f5849bafd0d4607b5f0e2da9"
+      ],
+      "size": 62216,
+      "images": [
+        {
+          "type": "stock",
+          "sha256": "7ec12520e3795b026f0b655c7744cb9a9d6946f8f5849bafd0d4607b5f0e2da9",
+          "redistributable": false,
+          "flash": "never: the component has no flashing path for this model"
+        }
+      ],
+      "features": {
+        "power": "0.1 W",
+        "voltage": "1 V",
+        "current": "1 mA",
+        "conditions": [
+          "overtemperature",
+          "protection_latch",
+          "undervoltage",
+          "uncalibrated",
+          "calibrating",
+          "no_sync",
+          "no_load"
+        ]
+      },
+      "hardware_validation": {
+        "validated": false
+      },
+      "provenance": [
+        {
+          "package": "DimmerG4US",
+          "esp_version": "2.2.2",
+          "build": "20261222-111845/2.2.2-gf206e06",
+          "package_sha256": "2d5369e499aaaa9f8e3ad665d0b9bf2f13c5540204211f87b290e22769b0c049",
+          "location": "LittleFS lpsu.bin"
+        },
+        {
+          "package": "DimmerG4US",
+          "esp_version": "2.3.0-beta1",
+          "build": "20261222-134922/2.3.0-beta1-gd9f189b",
+          "package_sha256": "7e84171eea0bbae98a3585272303883a598b98e70b45728fc5cfeafc57d03d07",
+          "location": "LittleFS lpsu.bin"
+        },
+        {
+          "package": "DimmerG4USZB",
+          "esp_version": "2.2.2",
+          "build": "20261222-111828/2.2.2-gf206e06",
+          "package_sha256": "1cb9bf47d8d336eff4a07ad82e7341e3023f80a1a5818d9d05060fc911ef7d7a",
+          "location": "LittleFS lpsu.bin"
+        }
+      ]
+    }
+  ],
+  "provenance_verification": {
+    "gen2_packages": "Gen3/Gen4 package hashes are listed by updates.shelly.cloud over TLS verified against Shelly's 'O = Allterco' root CA (SHA-256 fingerprint 5A7EE2FAF82BD43BEEF6581F48BBD4A134456488A7904EEC52A15C572F53093E) taken from shelly_cloud.pem of an archived Shelly package; downloaded packages match their content-addressed SHA-256 names",
+    "gen1_packages": "SHDM-1 / SHDM-2 packages: from a user-supplied archive or Shelly's gen1 firmware server; identified by package SHA-256",
+    "note": "provenance is informational only; runtime compatibility uses model, protocol and coprocessor firmware version"
+  }
+}

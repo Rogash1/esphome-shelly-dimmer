@@ -12,9 +12,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install esphome==2026.12.2 pytest
+      - run: python tools/gen_compat.py --check
       - run: pytest -q tests
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: platformio-esphome-2026.12.2
+          key: platformio-esphome-2026.12.2-esp8266-esp32
       - run: bash tests/compile_examples.sh

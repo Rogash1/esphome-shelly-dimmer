@@ -13,6 +13,7 @@
 // Poll (0x10) is the only command that both firmwares read without changing any state, so it is
 // the only command used before the protocol is known.
 
+#include "compat_generated.h"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -61,7 +62,10 @@ constexpr uint16_t STOCK_ZC_THRESHOLD_X10 = 100;
 
 // Stock poll, protection flags.  The STM32 latches these and switches the output off by itself.
 constexpr uint16_t STOCK_PROT_MAINS_FREQUENCY = 1u << 0;
-constexpr uint16_t STOCK_PROT_OVERCURRENT = 1u << 4;
+// Bit 4: latched when the ADC peak stays near full scale for more than 9 captures.  Commonly read
+// as over-current; the electrical meaning is not hardware-verified, so it is reported as a
+// generic protection fault.
+constexpr uint16_t STOCK_PROT_PEAK_LIMIT = 1u << 4;
 // Stock poll, status flags.
 constexpr uint16_t STOCK_FLAG_ZC_PB2 = 1u << 0;
 constexpr uint16_t STOCK_FLAG_SHAPE = 1u << 1;
@@ -231,6 +235,126 @@ inline FlashDecision decide_flash(bool update, FirmwareType target, uint8_t targ
   if (detected == Protocol::STOCK && protocol_of(target) != Protocol::STOCK && !replace_stock)
     return FlashDecision::KEEP_STOCK;
   return FlashDecision::FLASH;
+}
+
+// --------------------------------------------------------------------------
+// Device models
+// --------------------------------------------------------------------------
+
+/// Device model selected in the configuration.  DIMMER_2 is the default and keeps the behaviour
+/// of earlier component versions unchanged.
+enum class Model : uint8_t {
+  DIMMER_2 = 0,
+  DIMMER_1 = 1,
+  GEN3 = 2,
+  GEN4 = 3,
+  GEN4_US = 4,
+};
+
+// The generated allowlist uses the same model numbers.
+static_assert(static_cast<uint8_t>(Model::DIMMER_2) == compat::MODEL_DIMMER_2, "model numbering");
+static_assert(static_cast<uint8_t>(Model::DIMMER_1) == compat::MODEL_DIMMER_1, "model numbering");
+static_assert(static_cast<uint8_t>(Model::GEN3) == compat::MODEL_GEN3, "model numbering");
+static_assert(static_cast<uint8_t>(Model::GEN4) == compat::MODEL_GEN4, "model numbering");
+static_assert(static_cast<uint8_t>(Model::GEN4_US) == compat::MODEL_GEN4_US, "model numbering");
+
+/// Allowlist entry of the identified coprocessor firmware of the Dimmer 1 / Dimmer 2 backend.
+/// UNKNOWN protocol, or a version that is not listed for this model and protocol, gives nullptr.
+inline const compat::Entry *find_compatible(Model model, Protocol protocol, uint8_t major, uint8_t minor) {
+  if (protocol == Protocol::UNKNOWN)
+    return nullptr;
+  return compat::find(static_cast<uint8_t>(model),
+                      protocol == Protocol::STOCK ? compat::Protocol::SHELLY_STOCK
+                                                  : compat::Protocol::SHELLY_REPLACEMENT,
+                      major, minor);
+}
+
+inline const char *model_to_string(Model model) {
+  switch (model) {
+    case Model::DIMMER_1:
+      return "Dimmer 1";
+    case Model::GEN3:
+      return "Dimmer Gen3";
+    case Model::GEN4:
+      return "Dimmer Gen4";
+    case Model::GEN4_US:
+      return "Dimmer Gen4 US";
+    default:
+      return "Dimmer 2";
+  }
+}
+
+// --------------------------------------------------------------------------
+// Dimmer 1 stock firmware (SHDM-1 1.14.0, STM32 version 2.58).  Same frame and command numbers
+// as the Dimmer 2 stock firmware, but a 12-byte poll, a 10-byte settings frame and a pulse-period
+// power value.  See docs/DIMMER1_PROTOCOL.md.
+// --------------------------------------------------------------------------
+
+constexpr uint8_t D1_POLL_SIZE = 12;
+constexpr uint8_t D1_SETTINGS_SIZE = 10;
+/// Shelly's default for power_W = K / pulse_period (ESP firmware 1.14.0, 0x1d5f88).
+constexpr uint32_t D1_DEFAULT_K_PULSE = 1925000;
+
+/// Protocol of a Dimmer 1 that answered a poll with @p payload_len bytes.  Only the stock
+/// firmware is known for the Dimmer 1.
+inline Protocol classify_poll_reply_d1(uint8_t payload_len) {
+  return payload_len == D1_POLL_SIZE ? Protocol::STOCK : Protocol::UNKNOWN;
+}
+
+/// Model-aware detection.  For the Dimmer 2 this is exactly detect().
+inline Detection detect_model(Model model, bool got_poll_reply, uint8_t poll_payload_len, Protocol forced) {
+  if (model != Model::DIMMER_1)
+    return detect(got_poll_reply, poll_payload_len, forced);
+  Detection d;
+  if (!got_poll_reply)
+    return d;
+  d.answered = classify_poll_reply_d1(poll_payload_len);
+  if (forced != Protocol::UNKNOWN && d.answered != Protocol::UNKNOWN && d.answered != forced) {
+    d.forced_mismatch = true;
+    return d;
+  }
+  d.protocol = d.answered;
+  return d;
+}
+
+/// Decoded Dimmer 1 poll reply.
+struct D1Poll {
+  /// 1 after the half-wave imbalance check failed 5 times in a row (Shelly's ESP treats it as
+  /// overpower and switches off).
+  uint16_t error;
+  int16_t level;
+  /// Period between two pulses of the metering IC; 0 when no pulse came for 3 s.
+  uint32_t pulses;
+  uint32_t debug;
+};
+
+inline bool parse_d1_poll(const uint8_t *payload, uint8_t len, D1Poll &out) {
+  if (len < D1_POLL_SIZE)
+    return false;
+  out.error = le16(payload + 0);
+  out.level = static_cast<int16_t>(le16(payload + 2));
+  out.pulses = le32(payload + 4);
+  out.debug = le32(payload + 8);
+  return true;
+}
+
+/// Dimmer 1 settings: level 0 (applied directly, so it is acked), mode, ramp step, warmup level,
+/// warmup ms.  There is no zero-cross threshold field (the Dimmer 2 frame has one).
+inline size_t build_d1_settings(uint8_t *out, bool leading_edge, uint16_t ramp_step, uint16_t warmup_level,
+                                uint16_t warmup_ms) {
+  const uint16_t fields[5] = {0, static_cast<uint16_t>(leading_edge ? 1 : 2), ramp_step, warmup_level, warmup_ms};
+  for (size_t i = 0; i < 5; i++) {
+    out[2 * i] = static_cast<uint8_t>(fields[i] & 0xff);
+    out[2 * i + 1] = static_cast<uint8_t>(fields[i] >> 8);
+  }
+  return D1_SETTINGS_SIZE;
+}
+
+/// Dimmer 1 power as computed by Shelly's ESP firmware: K / pulse period (0 for period <= 1).
+inline float d1_power_watts(uint32_t pulses, uint32_t k_pulse) {
+  if (pulses <= 1 || k_pulse == 0)
+    return 0.0f;
+  return static_cast<float>(static_cast<double>(k_pulse) / static_cast<double>(pulses));
 }
 
 inline const char *protocol_to_string(Protocol protocol) {

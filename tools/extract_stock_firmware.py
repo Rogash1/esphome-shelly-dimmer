@@ -5,7 +5,7 @@ The stock STM32 firmware is not redistributed with this component.  This tool
 takes Shelly's official SHDM-2 firmware package (downloaded by you, or fetched
 from Shelly's server with --download), checks its SHA-256, extracts the STM32
 image (`stm.bin` in the package's SPIFFS file system) and checks the image's
-SHA-256 against firmware_manifest.json.
+SHA-256 against components/shelly_dimmer/firmware_manifest.json.
 
     python3 tools/extract_stock_firmware.py --download -o stm32_stock_3.111.bin
     python3 tools/extract_stock_firmware.py SHDM-2.zip -o stm32_stock_3.111.bin
@@ -26,15 +26,18 @@ import sys
 import urllib.request
 import zipfile
 
-MANIFEST = Path(__file__).resolve().parent.parent / "firmware_manifest.json"
+MANIFEST = Path(__file__).resolve().parent.parent / "components" / "shelly_dimmer" / "firmware_manifest.json"
 SPIFFS_PAGE = 256
 SPIFFS_BLOCK = 4096
 SPIFFS_LOOKUP_PAGES = 1  # 16 pages per block x 2-byte ids fit in one page
 
 
 def stock_entry() -> dict:
+    """The Dimmer 2 stock coprocessor firmware entry and its stock image."""
     manifest = json.loads(MANIFEST.read_text())
-    return next(f for f in manifest["firmware"] if f["id"] == "stock-3.111")
+    entry = next(f for f in manifest["coprocessor_firmware"] if f["id"] == "d2-stock-3.111")
+    image = next(i for i in entry["images"] if i["type"] == "stock")
+    return {"version": entry["version"], "sha256": image["sha256"], "source": image["source"]}
 
 
 def spiffs_read(fs: bytes, name: str) -> bytes:

@@ -80,7 +80,9 @@ using stm32_dev_t = struct Stm32Dev {  // NOLINT
   const uint32_t *fl_ps;  // page size
   const uint32_t flags;
 };
-static_assert(sizeof(stm32_dev_t) == 6 * sizeof(uint32_t), "stm32_dev_t must stay word-only for flash reads");
+// Checked on 32-bit targets (the ESP8266); host unit tests use 64-bit pointers.
+static_assert(sizeof(void *) != 4 || sizeof(stm32_dev_t) == 6 * sizeof(uint32_t),
+              "stm32_dev_t must stay word-only for flash reads");
 
 using stm32_t = struct Stm32 {
   uart::UARTDevice *stream;

@@ -123,6 +123,10 @@ current:
   name: Current
 """,
     "stock_alias": "firmware: stock",
+    "replacement_51_5": 'firmware: "51.5"',
+    "replacement_51_7": 'firmware: "51.7"',
+    "protection_fault_key": "firmware: stock\nprotection_fault:\n  name: Protection fault",
+    "overcurrent_alias_of_v100": "firmware: stock\novercurrent:\n  name: Over-current",
     "reconstructed_alias": "firmware: reconstructed",
     "stock_by_version": 'firmware:\n  version: "3.111"',
     "stock_full": """
@@ -174,6 +178,17 @@ INVALID = {
     "replace_stock_without_update": ("replace_stock_firmware: true", "only applies"),
     "k_apparent_negative": ("firmware: stock\nstock_power_calibration:\n  k_apparent: -1", "k_apparent"),
     "unknown_replacement_update": ("firmware:\n  version: '52.9'\n  update: true", "is unknown"),
+    "unknown_replacement_no_update": ("firmware: '52.9'", "not in the compatibility manifest"),
+    "unknown_older_replacement": ("firmware:\n  version: '51.3'\n  update: false", "not in the compatibility manifest"),
+    "unknown_with_replace_stock": (
+        "firmware:\n  version: '50.1'\n  update: true\nreplace_stock_firmware: true",
+        "not in the compatibility manifest",
+    ),
+    "known_version_foreign_hash": ("firmware:\n  version: '51.6'\n  sha256: '" + "cd" * 32 + "'", "must be the image"),
+    "protection_fault_twice": (
+        "firmware: stock\nprotection_fault:\n  name: A\novercurrent:\n  name: B",
+        "protection_fault",
+    ),
 }
 
 
@@ -217,7 +232,7 @@ def test_codegen_stock_never_embeds_firmware(tmp_path: Path) -> None:
     assert "set_protocol(shelly_dimmer::proto::Protocol::STOCK)" in main
     assert "set_stock_power_calibration(1000000, 1000, false)" in main
     assert "set_power_raw_sensor" in main
-    assert "set_overcurrent_binary_sensor" in main
+    assert "set_protection_fault_binary_sensor" in main
     assert "USE_SHD_FIRMWARE_DATA" not in generated_defines(tmp_path)
 
 
@@ -232,17 +247,27 @@ def test_codegen_legacy_keeps_brightness_transform(tmp_path: Path) -> None:
     assert "USE_SHD_FIRMWARE_DATA" not in defines
 
 
-def test_codegen_replacement_from_path(tmp_path: Path, dummy_image) -> None:
+def test_unknown_version_from_path_is_refused(tmp_path: Path, dummy_image) -> None:
+    # An image for a version that is not in the compatibility manifest is never flashed, even
+    # with a matching user-supplied hash and replace_stock_firmware.
     path, sha = dummy_image
-    main = generate(
+    res = check_config(
         tmp_path,
         f"firmware:\n  version: '52.1'\n  path: {path}\n  sha256: {sha}\n  update: true\nreplace_stock_firmware: true",
     )
-    assert "set_update(true)" in main
-    assert "set_replace_stock_firmware(true)" in main
-    defines = generated_defines(tmp_path)
-    assert "USE_SHD_FIRMWARE_DATA" in defines
-    assert "USE_SHD_FIRMWARE_MAJOR_VERSION 52" in defines
+    assert res.returncode != 0
+    assert "not in the compatibility manifest" in res.stdout + res.stderr
+
+
+def test_known_version_with_foreign_image_is_refused(tmp_path: Path, dummy_image) -> None:
+    # A known version must be exactly the image listed in the manifest.
+    path, sha = dummy_image
+    res = check_config(tmp_path, f"firmware:\n  version: '51.6'\n  path: {path}\n  sha256: {sha}\n  update: true")
+    assert res.returncode != 0
+    assert "must be the image listed in the compatibility manifest" in res.stdout + res.stderr
+    res = check_config(tmp_path, f"firmware:\n  version: '51.6'\n  path: {path}\n  update: true")
+    assert res.returncode != 0
+    assert "Hash mismatch" in res.stdout + res.stderr
 
 
 STOCK_IMAGE = os.environ.get("SHELLY_STOCK_IMAGE")
@@ -260,3 +285,8 @@ def test_codegen_reconstructed_from_local_image(tmp_path: Path) -> None:
     assert "USE_SHD_FIRMWARE_DATA" in defines
     assert "USE_SHD_FIRMWARE_MAJOR_VERSION 3" in defines
     assert "USE_SHD_FIRMWARE_MINOR_VERSION 111" in defines
+
+
+def test_codegen_overcurrent_alias(tmp_path: Path) -> None:
+    main = generate(tmp_path, VALID["overcurrent_alias_of_v100"])
+    assert "set_protection_fault_binary_sensor" in main

@@ -15,7 +15,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 COMPONENT = REPO / "components" / "shelly_dimmer"
-MANIFEST = json.loads((REPO / "firmware_manifest.json").read_text())
+MANIFEST = json.loads((COMPONENT / "firmware_manifest.json").read_text())
 
 
 def load_light():
@@ -25,38 +25,39 @@ def load_light():
     return module
 
 
+def _entry(entry_id: str) -> dict:
+    return next(e for e in MANIFEST["coprocessor_firmware"] if e["id"] == entry_id)
+
+
 def test_manifest_matches_component() -> None:
     light = load_light()
-    entries = {f["id"]: f for f in MANIFEST["firmware"]}
-    stock = entries["stock-3.111"]
-    recon = entries["reconstructed-3.111"]
-    assert stock["sha256"] == recon["sha256"] == light.STOCK_FIRMWARE_SHA256
-    assert stock["version"] == recon["version"] == light.STOCK_FIRMWARE_VERSION
+    stock = _entry("d2-stock-3.111")
+    images = {i["type"]: i for i in stock["images"]}
+    assert images["stock"]["sha256"] == images["reconstructed"]["sha256"] == light.STOCK_FIRMWARE_SHA256
+    assert stock["version"] == light.STOCK_FIRMWARE_VERSION
     assert stock["size"] == light.STOCK_FIRMWARE_SIZE
     # Nothing proprietary is downloadable through the component.
-    assert not stock["redistributable"] and not recon["redistributable"]
-    assert "url" not in recon
+    assert not images["stock"]["redistributable"] and not images["reconstructed"]["redistributable"]
+    assert "url" not in images["stock"] and "url" not in images["reconstructed"]
     for version, (url, sha) in light.KNOWN_FIRMWARE.items():
-        entry = entries[f"replacement-{version}"]
-        assert entry["url"] == url and entry["sha256"] == sha
-        assert not version.startswith("3.")
-    # Every firmware is kept by default.
-    assert all(f["default_action"] == "keep" for f in MANIFEST["firmware"])
+        image = _entry(f"d2-replacement-{version}")["images"][0]
+        assert image["url"] == url and image["sha256"] == sha and image["redistributable"]
 
 
 def test_manifest_matches_cpp_constant() -> None:
-    header = (COMPONENT / "shelly_protocol.h").read_text()
-    assert MANIFEST["firmware"][0]["sha256"] in header
+    header = (COMPONENT / "compat_generated.h").read_text()
+    assert '"d2-stock-3.111", MODEL_DIMMER_2, Protocol::SHELLY_STOCK, 3, 111, true' in header
 
 
-def test_protocol_unit_tests(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["test_protocol", "test_stes", "test_models"])
+def test_protocol_unit_tests(tmp_path: Path, name: str) -> None:
     cxx = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
     if not cxx:
         pytest.skip("no C++ compiler")
-    exe = tmp_path / "test_protocol"
+    exe = tmp_path / name
     subprocess.run(
         [cxx, "-std=c++20", "-Wall", "-Wextra", "-Werror", f"-I{COMPONENT}",
-         str(REPO / "tests" / "cpp" / "test_protocol.cpp"), "-o", str(exe)],
+         str(REPO / "tests" / "cpp" / f"{name}.cpp"), "-o", str(exe)],
         check=True,
     )
     res = subprocess.run([str(exe)], capture_output=True, text=True)
@@ -97,4 +98,20 @@ def test_extract_official_package(tmp_path: Path) -> None:
         [sys.executable, str(REPO / "tools" / "extract_stock_firmware.py"), PACKAGE, "-o", str(out)],
         check=True,
     )
-    assert hashlib.sha256(out.read_bytes()).hexdigest() == MANIFEST["firmware"][0]["sha256"]
+    assert hashlib.sha256(out.read_bytes()).hexdigest() == _entry("d2-stock-3.111")["sha256"][0]
+
+
+def test_manifest_new_models_are_stock_only() -> None:
+    light = load_light()
+    others = [e for e in MANIFEST["coprocessor_firmware"] if "dimmer2" not in e["models"]]
+    assert {e["id"] for e in others} == {"d1-stock-2.58", "stes-eu-0.20", "stes-us-60.20"}
+    for e in others:
+        for image in e["images"]:
+            assert image["type"] == "stock" and not image["redistributable"]
+            assert image["flash"].startswith("never") and "url" not in image
+        assert not e["hardware_validation"]["validated"]
+    # Only the Dimmer 2 stock firmware is hardware-validated.
+    assert [e["id"] for e in MANIFEST["coprocessor_firmware"] if e["hardware_validation"]["validated"]] == [
+        "d2-stock-3.111"
+    ]
+    assert set(MANIFEST["models"]) == set(light.MODELS) | {light.MODEL_PRO_1PM, light.MODEL_PRO_2PM}

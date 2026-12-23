@@ -87,13 +87,20 @@ the image is then no longer embedded.
 
 ## Electrical protection
 Protection stays in the STM32 firmware, unchanged:
-* **Over-current** (poll protection bit 4): the STM32 latches it and switches the
-  output off.
+* **Protection fault** (poll protection bit 4): the STM32 latches it and switches
+  the output off.  The firmware sets it when the ADC peak stays near full scale
+  for more than 9 captures.  This is commonly read as over-current, but the
+  electrical meaning has not been verified on hardware, so the component reports
+  it as a generic protection fault.
 * **Mains frequency fault** (bit 0): the STM32 supervises the zero-cross signal
   and latches the fault.
 
 The component only reports them: warnings in the log and the optional
-`overcurrent` / `mains_fault` binary sensors.  It never clears a latch by itself.
+`protection_fault` (formerly `overcurrent`, still accepted) / `mains_fault`
+binary sensors.  It never clears a latch by itself: after a fault it sends only
+polls until the user changes the light.  (At ESP start-up the STM32 is reset, as
+by Shelly's own firmware and by upstream ESPHome; this RAM-held latch does not
+survive a reset.)
 As in the stock firmware, the next brightness command from the user (Home
 Assistant, automation) clears the latch.  Turn the light off **without transition**
 in fault handlers (`transition_length: 0s`): every intermediate step of a

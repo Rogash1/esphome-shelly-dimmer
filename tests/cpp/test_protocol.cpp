@@ -107,7 +107,7 @@ static void test_stock_poll() {
                                0x31, 0x80, 0, 0, 0, 0};
   StockPoll s;
   CHECK(parse_stock_poll(payload, 16, s));
-  CHECK(s.protection == STOCK_PROT_OVERCURRENT);
+  CHECK(s.protection == STOCK_PROT_PEAK_LIMIT);
   CHECK(s.level == 1000);
   CHECK(s.measured_mv == 0x1234);
   CHECK(s.power_raw == 0x12345678u);
