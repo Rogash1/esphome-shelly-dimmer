@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased (planned 1.2.0)
+Build-time firmware acquisition and verification.
+* `firmware:` gains `source` (`shelly`, `local`, `github`, `url`), `channel` (`stable`/`beta`),
+  `version: latest`, `repository`/`release`/`asset` and `refresh` (`never` = offline).  Type
+  (stock/reconstructed/replacement) and source are separate.  Existing configurations keep
+  working; `url` and `path` are inferred as sources.
+* `source: shelly` downloads the official package (Gen1 SPIFFS and Gen2+ LittleFS formats)
+  over verified TLS (Shelly's root CA pinned for its update hosts) and extracts the
+  coprocessor image during the build; `type: stock` + `update: true` no longer needs a path.
+* The extracted image's SHA-256 and size are the authoritative compatibility identifier:
+  every source is verified against the manifest; unknown images are refused even if they
+  report a known version; new hashes are never trusted automatically.  New ESP packages with a
+  known image need no component release.
+* Verified images are cached by SHA-256 (deduplicated across packages); metadata is cached
+  for `refresh`; explicitly selected versions build offline.
+* Nothing is downloaded or embedded with `update: false`.  `http://` URLs are refused.
+* Manifest schema 3: image sizes, Shelly package sources per model, deployment status,
+  GitHub defaults, additional SHDM-2 package provenance (1.14.1-rc1, 1.14.1: same image).
+* `tools/extract_stock_firmware.py` is a thin wrapper of the component's acquisition code and
+  supports all models.
+* Tests: acquisition suite with synthetic packages and a recording fake transport (sources,
+  channels, identical images in several packages, unknown images, corruption, checksums,
+  variants, offline cache, missing versions); example validation; optional live tests.
+
 ## 1.1.0-rc.1
 Strict coprocessor firmware validation for all models, and multi-model support
 with the coprocessors' stock firmware.

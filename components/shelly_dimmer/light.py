@@ -1,14 +1,14 @@
-import hashlib
 import json
-from pathlib import Path
+import logging
 import re
+from pathlib import Path
 from typing import Any
 
-from esphome import external_files, pins
 import esphome.codegen as cg
+import esphome.config_validation as cv
+from esphome import external_files, pins
 from esphome.components import binary_sensor, light, sensor, uart
 from esphome.components.const import CONF_FIRMWARE, CONF_SHA256
-import esphome.config_validation as cv
 from esphome.const import (
     CONF_CURRENT,
     CONF_GAMMA_CORRECT,
@@ -17,6 +17,7 @@ from esphome.const import (
     CONF_OUTPUT_ID,
     CONF_PATH,
     CONF_POWER,
+    CONF_REFRESH,
     CONF_TYPE,
     CONF_UPDATE_INTERVAL,
     CONF_URL,
@@ -27,10 +28,12 @@ from esphome.const import (
     STATE_CLASS_MEASUREMENT,
 )
 from esphome.core import CORE, HexInt
-from esphome.external_files import RemoteFile
 from esphome.types import ConfigType
 
+from . import acquisition
+
 DOMAIN = "shelly_dimmer"
+_LOGGER = logging.getLogger(__name__)
 AUTO_LOAD = ["sensor", "binary_sensor"]
 DEPENDENCIES = ["uart"]
 
@@ -161,125 +164,107 @@ def parse_firmware_version(value: str) -> tuple[int, int]:
     return major, minor
 
 
-def _firmware_cache_path(name: str) -> Path:
-    return external_files.compute_local_file_dir(DOMAIN) / f"{name}_fw_stm.bin"
+# --------------------------------------------------------------------------
+# Firmware acquisition (build time) -- see docs/FIRMWARE_ACQUISITION.md
+# --------------------------------------------------------------------------
+
+CONF_SOURCE = "source"
+CONF_CHANNEL = "channel"
+CONF_REPOSITORY = "repository"
+CONF_RELEASE = "release"
+CONF_ASSET = "asset"
+ACQUISITION_KEYS = (CONF_SOURCE, CONF_CHANNEL, CONF_PATH, CONF_URL, CONF_REPOSITORY, CONF_RELEASE, CONF_ASSET)
+REFRESH_NEVER = "never"
+DEFAULT_REFRESH = 86400
+
+# Images verified during validation, by SHA-256, for code generation in the same run.
+_RESOLVED: dict[str, bytes] = {}
 
 
-def _firmware_path(url: str, sha: str | None) -> Path:
-    """Cache path for a firmware blob: sha-keyed when verifiable, else
-    URL-keyed. Shared by the validator and the prefetch hook."""
-    return _firmware_cache_path(
-        sha.lower() if sha else external_files.url_cache_key(url)
+def _resolver(offline: bool) -> acquisition.Resolver:
+    cache = acquisition.Cache(external_files.compute_local_file_dir(DOMAIN) / "firmware")
+    return acquisition.Resolver(MANIFEST, cache, acquisition.RequestsTransport(), offline=offline)
+
+
+def _request(config: ConfigType, model: str) -> acquisition.Request:
+    refresh = config.get(CONF_REFRESH, DEFAULT_REFRESH)
+    path = config.get(CONF_PATH)
+    return acquisition.Request(
+        model=model,
+        type=config[CONF_TYPE],
+        source=config[CONF_SOURCE],
+        version=config.get(CONF_VERSION, acquisition.LATEST),
+        channel=config.get(CONF_CHANNEL, "stable"),
+        path=Path(CORE.relative_config_path(path)) if path else None,
+        url=config.get(CONF_URL),
+        repository=config.get(CONF_REPOSITORY),
+        release=config.get(CONF_RELEASE),
+        asset=config.get(CONF_ASSET),
+        sha256=config.get(CONF_SHA256),
+        refresh=0 if refresh == REFRESH_NEVER else float(refresh),
     )
 
 
-def _check_hash(data: bytes, expected: str | None, source: str) -> None:
-    if expected and (actual := hashlib.sha256(data).hexdigest()) != expected.lower():
-        raise cv.Invalid(f"Hash mismatch for {source}: {actual} != {expected.lower()}")
+def acquire_firmware(config: ConfigType, model: str) -> acquisition.Resolved:
+    """Obtain and verify the configured coprocessor image (only called with update: true)."""
+    req = _request(config, model)
+    resolver = _resolver(offline=config.get(CONF_REFRESH) == REFRESH_NEVER)
+    try:
+        res = resolver.resolve(req)
+    except acquisition.AcquisitionError as e:
+        raise cv.Invalid(f"Coprocessor firmware acquisition failed: {e}") from e
+    _LOGGER.info(
+        "Coprocessor firmware %s (%s, %s) from %s, SHA-256 %s",
+        res.version,
+        res.entry_id,
+        "hardware-validated" if res.hardware_validated else "software-tested",
+        res.origin,
+        res.sha256,
+    )
+    _RESOLVED[res.sha256] = res.data
+    return res
 
 
 def get_firmware(value: ConfigType) -> list[HexInt] | None:
+    """The verified image to embed, or None when nothing is flashed (update: false)."""
     if not value[CONF_UPDATE]:
         return None
-
-    expected = value.get(CONF_SHA256)
-
-    if CONF_PATH in value:
-        # Local image, e.g. a reconstruction build or a stock image extracted with
-        # tools/extract_stock_firmware.py.
-        path = Path(CORE.relative_config_path(value[CONF_PATH]))
-        try:
-            firmware_data = path.read_bytes()
-        except OSError as e:
-            raise cv.Invalid(f"Cannot read firmware file {path}: {e}") from e
-        _check_hash(firmware_data, expected, str(path))
-        return [HexInt(x) for x in firmware_data]
-
-    url = value[CONF_URL]
-
-    if expected:
-        expected = expected.lower()
-        path = _firmware_path(url, expected)
-        if path.is_file():
-            firmware_data = path.read_bytes()
-            if hashlib.sha256(firmware_data).hexdigest() == expected:
-                return [HexInt(x) for x in firmware_data]
-            # A corrupted or foreign cache entry must never be trusted just
-            # because the file exists; discard it and download again.
-            path.unlink()
-        firmware_data = external_files.download_content(url, path)
-        if (actual := hashlib.sha256(firmware_data).hexdigest()) != expected:
-            path.unlink(missing_ok=True)
-            raise cv.Invalid(f"Hash mismatch for {url}: {actual} != {expected}")
-    else:
-        # No hash to verify the bytes, so an unrevalidated copy is an
-        # error rather than a silent fallback.
-        firmware_data = external_files.download_content(
-            url,
-            _firmware_path(url, None),
-            allow_stale=False,
-        )
-
-    return [HexInt(x) for x in firmware_data]
-
-
-def _extract_firmware_ref(entry: ConfigType) -> RemoteFile | None:
-    firmware = entry.get(CONF_FIRMWARE)
-    if not isinstance(firmware, dict):
-        return None
-    try:
-        # cv.boolean, not truthiness: `update: "false"` is a valid False.
-        if not cv.boolean(firmware.get(CONF_UPDATE, False)):
-            return None
-    except cv.Invalid:
-        return None
-    if CONF_PATH in firmware:
-        return None
-    url = firmware.get(CONF_URL)
-    sha = firmware.get(CONF_SHA256)
-    if url is None and (known := KNOWN_FIRMWARE.get(str(firmware.get(CONF_VERSION)))):
-        url, sha = known
-    if not isinstance(url, str):
-        return None
-    if sha is None and str(firmware.get(CONF_TYPE)) in (
-        TYPE_STOCK,
-        TYPE_RECONSTRUCTED,
-    ):
-        sha = STOCK_FIRMWARE_SHA256
-    if sha is not None:
-        # Reject anything but a well-formed hash; a raw string would
-        # otherwise become a path component before validation runs.
-        try:
-            sha = validate_sha256(sha)
-        except (cv.Invalid, ValueError, TypeError):
-            return None
-    path = _firmware_path(url, sha)
-    if sha is not None and path.is_file():
-        # Content-addressed and already on disk; get_firmware verifies it
-        # by hash, so there is nothing to revalidate.
-        return None
-    # No hash means no stale copies, matching the validator's policy.
-    return RemoteFile(url, path, allow_stale=sha is not None)
-
-
-PREFETCH_FILES = external_files.single_stage_prefetch(_extract_firmware_ref)
+    data = _RESOLVED.get(value[CONF_SHA256])
+    if data is None:
+        data = acquire_firmware(value, "dimmer2").data
+    return [HexInt(x) for x in data]
 
 
 def validate_sha256(value: Any) -> str:
     value = cv.string(value)
     if not re.fullmatch(r"[0-9a-fA-F]{64}", value):
         raise ValueError(f"Not a valid SHA256 hex string: {value}")
-    return value
+    return value.lower()
 
 
 def validate_version(value: str) -> str:
     value = cv.string(value)
+    if value.lower() == acquisition.LATEST:
+        return acquisition.LATEST
     parse_firmware_version(value)
     return value
 
 
+def validate_repository(value: Any) -> str:
+    value = cv.string(value)
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", value):
+        raise cv.Invalid(f"repository must be 'owner/name', not {value!r}")
+    return value
+
+
+def validate_refresh(value: Any) -> Any:
+    if isinstance(value, str) and value.lower() in (REFRESH_NEVER, "always"):
+        return REFRESH_NEVER if value.lower() == REFRESH_NEVER else 0
+    return cv.positive_time_period_seconds(value).total_seconds
+
+
 def expand_firmware_alias(value: Any) -> Any:
-    """`firmware: stock` / `firmware: reconstructed` / `firmware: "51.6"`."""
+    """`firmware: stock` / `firmware: reconstructed` / `firmware: "51.6"` / `firmware: latest`."""
     if isinstance(value, str) and (alias := FIRMWARE_ALIASES.get(value.lower())):
         return dict(alias)
     if not isinstance(value, dict):
@@ -287,59 +272,93 @@ def expand_firmware_alias(value: Any) -> Any:
     return value
 
 
+def _infer_source(config: ConfigType) -> str | None:
+    if CONF_SOURCE in config:
+        return config[CONF_SOURCE]
+    if CONF_PATH in config:
+        return "local"
+    if CONF_URL in config:
+        return "url"
+    if any(k in config for k in (CONF_REPOSITORY, CONF_RELEASE, CONF_ASSET)):
+        return "github"
+    return {TYPE_STOCK: "shelly", TYPE_REPLACEMENT: "github"}.get(config[CONF_TYPE])
+
+
 def validate_firmware(value: ConfigType) -> ConfigType:
     config = value.copy()
-    major, _ = parse_firmware_version(config[CONF_VERSION])
-    # Older configurations name only a version: 3.x is the stock firmware.
-    fw_type = config.setdefault(
-        CONF_TYPE, TYPE_STOCK if major == 3 else TYPE_REPLACEMENT
-    )
+    version = config.setdefault(CONF_VERSION, acquisition.LATEST)
     if CONF_URL in config and CONF_PATH in config:
         raise cv.Invalid(f"Use either '{CONF_URL}' or '{CONF_PATH}', not both")
+    if version == acquisition.LATEST:
+        source_hint = config.get(CONF_SOURCE)
+        fw_type = config.setdefault(CONF_TYPE, TYPE_STOCK if source_hint == "shelly" else TYPE_REPLACEMENT)
+    else:
+        major, _ = parse_firmware_version(version)
+        # Older configurations name only a version: 3.x is the stock firmware.
+        fw_type = config.setdefault(CONF_TYPE, TYPE_STOCK if major == 3 else TYPE_REPLACEMENT)
 
     if fw_type in (TYPE_STOCK, TYPE_RECONSTRUCTED):
-        if config[CONF_VERSION] != STOCK_FIRMWARE_VERSION:
-            raise cv.Invalid(
-                f"Firmware type '{fw_type}' is version {STOCK_FIRMWARE_VERSION}, not {config[CONF_VERSION]}"
-            )
-        sha = config.get(CONF_SHA256, STOCK_FIRMWARE_SHA256).lower()
+        if version not in (acquisition.LATEST, STOCK_FIRMWARE_VERSION):
+            raise cv.Invalid(f"Firmware type '{fw_type}' is version {STOCK_FIRMWARE_VERSION}, not {version}")
+        sha = config.get(CONF_SHA256, STOCK_FIRMWARE_SHA256)
         if sha != STOCK_FIRMWARE_SHA256:
             raise cv.Invalid(
                 f"Firmware type '{fw_type}' must be byte-identical to the stock image "
                 f"(SHA-256 {STOCK_FIRMWARE_SHA256}); other builds are not validated and are refused"
             )
-        config[CONF_SHA256] = STOCK_FIRMWARE_SHA256
-        if config[CONF_UPDATE] and CONF_URL not in config and CONF_PATH not in config:
-            # Nothing is published: the image has to come from the user.
+    else:
+        if version != acquisition.LATEST:
+            if parse_firmware_version(version)[0] == 3:
+                raise cv.Invalid(
+                    f"Version {version} is the stock firmware; use 'type: {TYPE_STOCK}' or '{TYPE_RECONSTRUCTED}'"
+                )
+            known = KNOWN_FIRMWARE.get(version)
+            if known is None:
+                # Only coprocessor firmware listed in the compatibility manifest is supported, with
+                # or without update; an unknown version is never flashed or driven.
+                raise cv.Invalid(
+                    f"Coprocessor firmware {version} is unknown: it is not in the compatibility "
+                    f"manifest for dimmer2 (supported: {supported_versions('dimmer2')})"
+                )
+            if config.get(CONF_SHA256, known[1]) != known[1]:
+                raise cv.Invalid(
+                    f"Firmware {version} must be the image listed in the compatibility manifest "
+                    f"(SHA-256 {known[1]}); other images are refused"
+                )
+
+    source = _infer_source(config)
+    explicit = any(k in value for k in ACQUISITION_KEYS)
+    if source is None:
+        if config[CONF_UPDATE]:
+            # The reconstructed firmware is not published as a binary: it comes from the user.
             raise cv.Invalid(
-                f"Flashing firmware type '{fw_type}' needs a '{CONF_PATH}' (or '{CONF_URL}') to the image; "
-                "build it from the reconstruction or extract it from the official Shelly firmware "
-                "with tools/extract_stock_firmware.py"
+                f"Flashing firmware type '{fw_type}' needs a '{CONF_PATH}' (or '{CONF_URL}' / GitHub "
+                "release) to the image; build it from the reconstruction"
             )
     else:
-        if major == 3:
-            raise cv.Invalid(
-                f"Version {config[CONF_VERSION]} is the stock firmware; use 'type: {TYPE_STOCK}' or '{TYPE_RECONSTRUCTED}'"
+        config[CONF_SOURCE] = source
+        if explicit or config[CONF_UPDATE]:
+            try:
+                acquisition.validate_request(_request(config, "dimmer2"), acquisition.Manifest(MANIFEST))
+            except acquisition.AcquisitionError as e:
+                raise cv.Invalid(str(e)) from e
+
+    if config[CONF_UPDATE]:
+        res = acquire_firmware(config, "dimmer2")
+        config[CONF_VERSION] = res.version
+        config[CONF_SHA256] = res.sha256
+    else:
+        # Nothing is downloaded, embedded or flashed.  `latest` names the newest supported
+        # version for the runtime's informational "configured version" only.
+        if version == acquisition.LATEST:
+            config[CONF_VERSION] = max(
+                (e["version"] for e in manifest_entries("dimmer2") if any(i["type"] == fw_type for i in e["images"])),
+                key=parse_firmware_version,
             )
-        known = KNOWN_FIRMWARE.get(config[CONF_VERSION])
-        if known is None:
-            # Only coprocessor firmware listed in the compatibility manifest is supported, with or
-            # without update; an unknown version is never flashed or driven.
-            raise cv.Invalid(
-                f"Coprocessor firmware {config[CONF_VERSION]} is unknown: it is not in the compatibility "
-                f"manifest for dimmer2 (supported: {supported_versions('dimmer2')})"
-            )
-        url, manifest_sha = known
-        sha = config.get(CONF_SHA256, manifest_sha).lower()
-        if sha != manifest_sha:
-            raise cv.Invalid(
-                f"Firmware {config[CONF_VERSION]} must be the image listed in the compatibility manifest "
-                f"(SHA-256 {manifest_sha}); other images are refused"
-            )
-        config[CONF_SHA256] = manifest_sha
-        if CONF_URL not in config and CONF_PATH not in config:
-            config[CONF_URL] = url
-    get_firmware(config)
+        if fw_type in (TYPE_STOCK, TYPE_RECONSTRUCTED):
+            config[CONF_SHA256] = STOCK_FIRMWARE_SHA256
+        else:
+            config[CONF_SHA256] = KNOWN_FIRMWARE[config[CONF_VERSION]][1]
     return config
 
 
@@ -348,15 +367,22 @@ FIRMWARE_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.Optional(CONF_TYPE): cv.one_of(*FIRMWARE_TYPES, lower=True),
-            cv.Required(CONF_VERSION): validate_version,
+            cv.Optional(CONF_SOURCE): cv.one_of(*acquisition.SOURCES, lower=True),
+            cv.Optional(CONF_VERSION): validate_version,
+            cv.Optional(CONF_CHANNEL): cv.one_of(*acquisition.CHANNELS, lower=True),
             cv.Optional(CONF_URL): cv.url,
             cv.Optional(CONF_PATH): cv.string,
+            cv.Optional(CONF_REPOSITORY): validate_repository,
+            cv.Optional(CONF_RELEASE): cv.string,
+            cv.Optional(CONF_ASSET): cv.string,
             cv.Optional(CONF_SHA256): validate_sha256,
+            cv.Optional(CONF_REFRESH): validate_refresh,
             cv.Optional(CONF_UPDATE, default=False): cv.boolean,
         }
     ),
     validate_firmware,
 )
+
 
 STOCK_POWER_CALIBRATION_SCHEMA = cv.Schema(
     {

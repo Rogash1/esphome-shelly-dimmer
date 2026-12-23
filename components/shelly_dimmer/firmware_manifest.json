@@ -1,5 +1,5 @@
 {
-  "schema": 2,
+  "schema": 3,
   "component": {
     "name": "shelly_dimmer",
     "version": "1.1.0-rc.1",
@@ -18,7 +18,16 @@
       "coprocessor_family": "stm32f0-shdm2",
       "uart_baud": 115200,
       "backend": "ShellyDimmer",
-      "support": "hardware-validated (stock 3.111)"
+      "support": "hardware-validated (stock 3.111)",
+      "shelly_firmware": {
+        "generation": "gen1",
+        "apps": [
+          "SHDM-2"
+        ],
+        "layout": "gen1-spiffs",
+        "file": "stm.bin"
+      },
+      "coprocessor_update": "validated"
     },
     "dimmer1": {
       "name": "Shelly Dimmer 1 (SHDM-1)",
@@ -26,7 +35,16 @@
       "coprocessor_family": "stm32f0-shdm1",
       "uart_baud": 115200,
       "backend": "ShellyDimmer",
-      "support": "software-tested only"
+      "support": "software-tested only",
+      "shelly_firmware": {
+        "generation": "gen1",
+        "apps": [
+          "SHDM-1"
+        ],
+        "layout": "gen1-spiffs",
+        "file": "stm.bin"
+      },
+      "coprocessor_update": "not validated (stock firmware is always kept)"
     },
     "dimmer_gen3": {
       "name": "Shelly Dimmer Gen3",
@@ -34,7 +52,16 @@
       "coprocessor_family": "stm32g0-stes",
       "uart_baud": 57600,
       "backend": "ShellyStesDimmer",
-      "support": "software-tested only"
+      "support": "software-tested only",
+      "shelly_firmware": {
+        "generation": "gen2",
+        "apps": [
+          "DimmerG3"
+        ],
+        "layout": "gen2-littlefs",
+        "file": "lpsu.bin"
+      },
+      "coprocessor_update": "not validated (stock firmware is always kept)"
     },
     "dimmer_gen4": {
       "name": "Shelly Dimmer Gen4 (incl. Zigbee build hardware)",
@@ -42,7 +69,17 @@
       "coprocessor_family": "stm32g0-stes",
       "uart_baud": 57600,
       "backend": "ShellyStesDimmer",
-      "support": "software-tested only"
+      "support": "software-tested only",
+      "shelly_firmware": {
+        "generation": "gen2",
+        "apps": [
+          "DimmerG4",
+          "DimmerG4ZB"
+        ],
+        "layout": "gen2-littlefs",
+        "file": "lpsu.bin"
+      },
+      "coprocessor_update": "not validated (stock firmware is always kept)"
     },
     "dimmer_gen4_us": {
       "name": "Shelly Dimmer Gen4 US (incl. Zigbee build hardware)",
@@ -50,7 +87,17 @@
       "coprocessor_family": "stm32g0-stes",
       "uart_baud": 57600,
       "backend": "ShellyStesDimmer",
-      "support": "software-tested only"
+      "support": "software-tested only",
+      "shelly_firmware": {
+        "generation": "gen2",
+        "apps": [
+          "DimmerG4US",
+          "DimmerG4USZB"
+        ],
+        "layout": "gen2-littlefs",
+        "file": "lpsu.bin"
+      },
+      "coprocessor_update": "not validated (stock firmware is always kept)"
     },
     "pro_dimmer_1pm": {
       "name": "Shelly Pro Dimmer 1PM",
@@ -91,7 +138,8 @@
             "package_sha256": "6d2974aa2a8fc41b9238fb7c4332e707b696c32f78d299c72de543b29077485e",
             "location": "dimmer-l51-1.0/fs.bin, SPIFFS file stm.bin",
             "extract": "tools/extract_stock_firmware.py"
-          }
+          },
+          "size": 38528
         },
         {
           "type": "reconstructed",
@@ -102,7 +150,8 @@
             "project": "Rogash1/shelly-dimmer-stm32, tag v1.14.0-reconstruction.1 (sources published; build it locally, no binary image is distributed)",
             "toolchain": "GNU Arm Embedded 10-2020-q4-major (GCC 10.2.1), STM32CubeF0 HAL 1.7.3"
           },
-          "notes": "Byte-identical to stock-3.111, so it runs exactly like the validated stock firmware; flashing it with this component has not been tested on hardware. The component records whether it flashed the image itself."
+          "notes": "Byte-identical to stock-3.111, so it runs exactly like the validated stock firmware; flashing it with this component has not been tested on hardware. The component records whether it flashed the image itself.",
+          "size": 38528
         }
       ],
       "features": {
@@ -126,6 +175,20 @@
           "esp_version": "1.14.0",
           "build": "20230913-114008/v1.14.0-gcb84623",
           "package_sha256": "6d2974aa2a8fc41b9238fb7c4332e707b696c32f78d299c72de543b29077485e"
+        },
+        {
+          "package": "SHDM-2",
+          "esp_version": "1.14.1-rc1",
+          "build": "20231107-164738/v1.14.1-rc1-g0617c15",
+          "package_sha256": "4e1e1a5c43b97c9d69f53a627f129c789fbc59f6e9863e823dc0f1c676322205",
+          "channel": "beta (gen1 rc)"
+        },
+        {
+          "package": "SHDM-2",
+          "esp_version": "1.14.1",
+          "build": "20241128-085203/v1.14.1-gfb43488",
+          "package_sha256": "c7782a2a1f10432319c613468c2c6a22a264b75664c3af5be3c1d40135f90433",
+          "channel": "repo.shelly.cloud (not listed by the update API)"
         }
       ]
     },
@@ -146,7 +209,13 @@
           "sha256": "553fc1d78ed113227af7683eaa9c26189a961c4ea9a48000fb5aa8f8ac5d7b60",
           "url": "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.5/shelly-dimmer-stm32_v51.5.bin",
           "license": "GPL-3.0",
-          "redistributable": true
+          "redistributable": true,
+          "size": 13944,
+          "github": {
+            "repository": "jamesturton/shelly-dimmer-stm32",
+            "release": "v51.5",
+            "asset": "shelly-dimmer-stm32_v51.5.bin"
+          }
         }
       ],
       "features": {
@@ -163,7 +232,8 @@
           "source": "jamesturton/shelly-dimmer-stm32",
           "release": "v51.5"
         }
-      ]
+      ],
+      "size": 13944
     },
     {
       "id": "d2-replacement-51.6",
@@ -182,7 +252,13 @@
           "sha256": "eda483e111c914723a33f5088f1397d5c0b19333db4a88dc965636b976c16c36",
           "url": "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.6/shelly-dimmer-stm32_v51.6.bin",
           "license": "GPL-3.0",
-          "redistributable": true
+          "redistributable": true,
+          "size": 14484,
+          "github": {
+            "repository": "jamesturton/shelly-dimmer-stm32",
+            "release": "v51.6",
+            "asset": "shelly-dimmer-stm32_v51.6.bin"
+          }
         }
       ],
       "features": {
@@ -200,7 +276,8 @@
           "release": "v51.6"
         }
       ],
-      "default_config": true
+      "default_config": true,
+      "size": 14484
     },
     {
       "id": "d2-replacement-51.7",
@@ -219,7 +296,13 @@
           "sha256": "7a20f1c967c469917368a79bc56498009045237080408cef7190743e08031889",
           "url": "https://github.com/jamesturton/shelly-dimmer-stm32/releases/download/v51.7/shelly-dimmer-stm32_v51.7.bin",
           "license": "GPL-3.0",
-          "redistributable": true
+          "redistributable": true,
+          "size": 14532,
+          "github": {
+            "repository": "jamesturton/shelly-dimmer-stm32",
+            "release": "v51.7",
+            "asset": "shelly-dimmer-stm32_v51.7.bin"
+          }
         }
       ],
       "features": {
@@ -236,7 +319,8 @@
           "source": "jamesturton/shelly-dimmer-stm32",
           "release": "v51.7"
         }
-      ]
+      ],
+      "size": 14532
     },
     {
       "id": "d1-stock-2.58",
@@ -255,7 +339,8 @@
           "type": "stock",
           "sha256": "b0cb3aae54ae015356e3bd8a190b671a776e7dc7c34003c61c995e7129ab9c42",
           "redistributable": false,
-          "flash": "never: the component has no flashing path for this model"
+          "flash": "never: the component has no flashing path for this model",
+          "size": 24308
         }
       ],
       "features": {
@@ -274,7 +359,8 @@
           "esp_version": "1.14.0",
           "build": "20230913-113908/v1.14.0-gcb84623",
           "package_sha256": "b9a5fc22c1bdf9bada0c720dac90075f909a0cc6db73c01bb3af871e15321a99",
-          "location": "SPIFFS stm.bin"
+          "location": "SPIFFS stm.bin",
+          "package_sha256_official": "b9a5fc22c1bdf9bada0c720dac90075f909a0cc6db73c01bb3af871e15321a99"
         }
       ]
     },
@@ -297,7 +383,8 @@
           "type": "stock",
           "sha256": "2ed20aab9f1316ed8b0f157105c3576a1ea3a6b33ca8e729dccde0f27d6d6dff",
           "redistributable": false,
-          "flash": "never: the component has no flashing path for this model"
+          "flash": "never: the component has no flashing path for this model",
+          "size": 62224
         }
       ],
       "features": {
@@ -373,7 +460,8 @@
           "type": "stock",
           "sha256": "7ec12520e3795b026f0b655c7744cb9a9d6946f8f5849bafd0d4607b5f0e2da9",
           "redistributable": false,
-          "flash": "never: the component has no flashing path for this model"
+          "flash": "never: the component has no flashing path for this model",
+          "size": 62216
         }
       ],
       "features": {
@@ -422,5 +510,34 @@
     "gen2_packages": "Gen3/Gen4 package hashes are listed by updates.shelly.cloud over TLS verified against Shelly's 'O = Allterco' root CA (SHA-256 fingerprint 5A7EE2FAF82BD43BEEF6581F48BBD4A134456488A7904EEC52A15C572F53093E) taken from shelly_cloud.pem of an archived Shelly package; downloaded packages match their content-addressed SHA-256 names",
     "gen1_packages": "SHDM-1 / SHDM-2 packages: from a user-supplied archive or Shelly's gen1 firmware server; identified by package SHA-256",
     "note": "provenance is informational only; runtime compatibility uses model, protocol and coprocessor firmware version"
+  },
+  "sources": {
+    "shelly": {
+      "gen1": {
+        "metadata": "https://api.shelly.cloud/files/firmware",
+        "note": "returns http:// package URLs; they are fetched over https from the same host, verified against the Shelly root CA"
+      },
+      "gen2": {
+        "metadata": "https://updates.shelly.cloud/update/{app}",
+        "note": "package URLs end in the package SHA-256, which is verified"
+      },
+      "trusted_hosts": {
+        "api.shelly.cloud": "public CA",
+        "firmware.shelly.cloud": "shelly_root_ca.pem",
+        "repo.shelly.cloud": "public CA",
+        "updates.shelly.cloud": "shelly_root_ca.pem",
+        "fwcdn.shelly.cloud": "shelly_root_ca.pem"
+      },
+      "root_ca": {
+        "file": "acquisition/shelly_root_ca.pem",
+        "subject": "O = Allterco",
+        "sha256_fingerprint": "5A7EE2FAF82BD43BEEF6581F48BBD4A134456488A7904EEC52A15C572F53093E",
+        "not_after": "2030-08-02",
+        "origin": "shelly_cloud.pem of an official Shelly firmware package; TLS to the update hosts verifies with it"
+      }
+    },
+    "github": {
+      "api": "https://api.github.com/repos/{repository}/releases"
+    }
   }
 }

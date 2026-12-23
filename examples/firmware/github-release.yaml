@@ -1,0 +1,46 @@
+esphome:
+  name: shelly-dimmer-2
+  friendly_name: Shelly Dimmer 2
+
+esp8266:
+  board: esp01_1m
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+logger:
+  baud_rate: 0   # UART0 belongs to the STM32
+
+uart:
+  tx_pin: GPIO1
+  rx_pin: GPIO3
+  baud_rate: 115200
+
+external_components:
+  - source: github://Rogash1/esphome-shelly-dimmer@main
+    components: [shelly_dimmer]
+
+# Open-source replacement firmware from GitHub releases.  version: latest picks the newest
+# release whose image is in the compatibility manifest; newer releases with unknown images
+# are skipped with a warning, never flashed.
+light:
+  - platform: shelly_dimmer
+    name: Light
+    firmware:
+      type: replacement
+      source: github                              # default for type: replacement
+      repository: jamesturton/shelly-dimmer-stm32 # default
+      version: "51.7"       # or latest
+      # release: v51.7      # default: the release the manifest lists for the version
+      # asset: shelly-dimmer-stm32_v51.7.bin
+      channel: stable       # beta also considers pre-releases
+      update: true

@@ -1,112 +1,65 @@
 #!/usr/bin/env python3
-"""Extract the stock STM32 image from the official Shelly Dimmer 2 firmware.
+"""Extract and verify a stock coprocessor image from an official Shelly firmware package.
 
-The stock STM32 firmware is not redistributed with this component.  This tool
-takes Shelly's official SHDM-2 firmware package (downloaded by you, or fetched
-from Shelly's server with --download), checks its SHA-256, extracts the STM32
-image (`stm.bin` in the package's SPIFFS file system) and checks the image's
-SHA-256 against components/shelly_dimmer/firmware_manifest.json.
+Thin command-line wrapper around the component's own build-time acquisition code
+(components/shelly_dimmer/acquisition): the ESPHome build does the same
+automatically with `firmware: {type: stock, source: shelly, update: true}`, so this
+tool is only needed to keep a local copy (e.g. for `source: local` offline builds).
 
-    python3 tools/extract_stock_firmware.py --download -o stm32_stock_3.111.bin
     python3 tools/extract_stock_firmware.py SHDM-2.zip -o stm32_stock_3.111.bin
+    python3 tools/extract_stock_firmware.py --download [--channel beta] -o stm32_stock_3.111.bin
+    python3 tools/extract_stock_firmware.py --model dimmer_gen3 DimmerG3.zip -o lpsu.bin
 
-The result can be used with `firmware: {type: stock, path: ..., update: true}`
-to restore the stock firmware on a device that runs the replacement firmware.
+The image's SHA-256 and size are checked against the compatibility manifest; an
+unknown image is refused.  The stock firmware is proprietary: keep it local, do not
+redistribute it.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
-import io
 import json
 from pathlib import Path
-import struct
 import sys
-import urllib.request
-import zipfile
+import tempfile
 
-MANIFEST = Path(__file__).resolve().parent.parent / "components" / "shelly_dimmer" / "firmware_manifest.json"
-SPIFFS_PAGE = 256
-SPIFFS_BLOCK = 4096
-SPIFFS_LOOKUP_PAGES = 1  # 16 pages per block x 2-byte ids fit in one page
+COMPONENT = Path(__file__).resolve().parent.parent / "components" / "shelly_dimmer"
+sys.path.insert(0, str(COMPONENT))
 
+import acquisition  # noqa: E402
 
-def stock_entry() -> dict:
-    """The Dimmer 2 stock coprocessor firmware entry and its stock image."""
-    manifest = json.loads(MANIFEST.read_text())
-    entry = next(f for f in manifest["coprocessor_firmware"] if f["id"] == "d2-stock-3.111")
-    image = next(i for i in entry["images"] if i["type"] == "stock")
-    return {"version": entry["version"], "sha256": image["sha256"], "source": image["source"]}
-
-
-def spiffs_read(fs: bytes, name: str) -> bytes:
-    """Minimal read-only SPIFFS reader (Mongoose OS layout: 256-byte pages, 4 KiB blocks)."""
-    pages = range(0, len(fs), SPIFFS_PAGE)
-
-    def data_page(off: int) -> bool:
-        return (off % SPIFFS_BLOCK) // SPIFFS_PAGE >= SPIFFS_LOOKUP_PAGES
-
-    header = None
-    for off in filter(data_page, pages):
-        obj_id, span, flags = struct.unpack_from("<HHB", fs, off)
-        # Index header: index flag in obj_id, span 0, used/final/index flags set (active low),
-        # not deleted (bit 7 still set).
-        if (
-            obj_id & 0x8000
-            and span == 0
-            and flags & 0x07 == 0
-            and flags & 0x80
-            and fs[off + 13 : off + 14 + len(name)] == name.encode() + b"\0"
-        ):
-            header = (obj_id & 0x7FFF, struct.unpack_from("<I", fs, off + 8)[0])
-    if header is None:
-        raise SystemExit(f"{name} not found in the file system image")
-    data_id, size = header
-    chunks: dict[int, bytes] = {}
-    for off in filter(data_page, pages):
-        obj_id, span, flags = struct.unpack_from("<HHB", fs, off)
-        if obj_id == data_id and flags & 0x80 and flags & 0x03 == 0:
-            chunks[span] = fs[off + 5 : off + SPIFFS_PAGE]
-    data = b"".join(chunks[i] for i in range(len(chunks)))
-    if len(data) < size:
-        raise SystemExit(f"{name}: incomplete ({len(data)} of {size} bytes)")
-    return data[:size]
+MANIFEST = json.loads((COMPONENT / "firmware_manifest.json").read_text())
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("package", nargs="?", help="official SHDM-2 firmware zip")
-    parser.add_argument("--download", action="store_true", help="fetch the package from Shelly's firmware server")
-    parser.add_argument("-o", "--output", required=True, help="where to write the STM32 image")
+    parser.add_argument("package", nargs="?", help="official Shelly firmware package (zip)")
+    parser.add_argument("--model", default="dimmer2", help="component model (default dimmer2)")
+    parser.add_argument("--download", action="store_true", help="fetch the current package from Shelly's servers")
+    parser.add_argument("--channel", default="stable", choices=acquisition.CHANNELS)
+    parser.add_argument("-o", "--output", required=True, help="where to write the coprocessor image")
     args = parser.parse_args()
-
-    entry = stock_entry()
-    source = entry["source"]
-    if args.download:
-        with urllib.request.urlopen(source["url"], timeout=60) as r:  # noqa: S310 (fixed https/http URL)
-            package = r.read()
-    elif args.package:
-        package = Path(args.package).read_bytes()
-    else:
+    if bool(args.package) == args.download:
         parser.error("give a package file or --download")
 
-    package_sha = hashlib.sha256(package).hexdigest()
-    if package_sha != source["package_sha256"]:
-        print(
-            f"warning: package SHA-256 {package_sha} differs from the known {source['package_sha256']}\n"
-            "         (Shelly may have published another release); the image hash is still checked.",
-            file=sys.stderr,
-        )
-    with zipfile.ZipFile(io.BytesIO(package)) as z:
-        fs_name = next(n for n in z.namelist() if n.endswith("/fs.bin"))
-        image = spiffs_read(z.read(fs_name), "stm.bin")
-
-    image_sha = hashlib.sha256(image).hexdigest()
-    if image_sha != entry["sha256"]:
-        raise SystemExit(f"stm.bin SHA-256 {image_sha} is not the known stock image {entry['sha256']}")
-    Path(args.output).write_bytes(image)
-    print(f"{args.output}: stock STM32 firmware {entry['version']}, {len(image)} bytes, SHA-256 {image_sha}")
+    with tempfile.TemporaryDirectory() as tmp:
+        resolver = acquisition.Resolver(MANIFEST, acquisition.Cache(Path(tmp)), acquisition.RequestsTransport())
+        req = acquisition.Request(model=args.model, type="stock", source="shelly", channel=args.channel)
+        try:
+            if args.download:
+                res = resolver.resolve(req)
+            else:
+                fw = acquisition.Manifest(MANIFEST).model(args.model).get("shelly_firmware")
+                if fw is None:
+                    raise acquisition.AcquisitionError(f"no Shelly package layout known for {args.model}")
+                image, info = acquisition.extract_coprocessor(Path(args.package).read_bytes(), fw["layout"], fw["file"])
+                res = resolver.verify(req, image, f"package {info.describe()}")
+        except (acquisition.AcquisitionError, acquisition.PackageError, OSError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+    Path(args.output).write_bytes(res.data)
+    print(f"{args.output}: {res.entry_id} (coprocessor firmware {res.version}), {res.size} bytes, SHA-256 {res.sha256}")
+    print(f"from {res.origin}")
     return 0
 
 

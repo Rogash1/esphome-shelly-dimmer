@@ -129,6 +129,14 @@ current:
     "overcurrent_alias_of_v100": "firmware: stock\novercurrent:\n  name: Over-current",
     "reconstructed_alias": "firmware: reconstructed",
     "stock_by_version": 'firmware:\n  version: "3.111"',
+    # Acquisition settings without update: nothing is downloaded (example.invalid never resolves).
+    "url_without_update": "firmware:\n  version: '51.6'\n  url: https://example.invalid/fw.bin",
+    "shelly_latest_without_update": "firmware:\n  type: stock\n  source: shelly\n  version: latest\n  channel: beta",
+    "github_keys_without_update": (
+        "firmware:\n  type: replacement\n  source: github\n  repository: example/none\n"
+        "  release: v51.6\n  asset: fw.bin\n  refresh: never"
+    ),
+    "latest_replacement_alias": "firmware: latest",
     "stock_full": """
 firmware: stock
 protocol: stock
@@ -159,7 +167,23 @@ def test_valid(tmp_path: Path, name: str) -> None:
 # --------------------------------------------------------------------------
 
 INVALID = {
-    "stock_update_without_image": ("firmware:\n  type: stock\n  version: '3.111'\n  update: true", "needs a 'path'"),
+    # Without a cached image and with the network disabled (refresh: never), nothing is fetched.
+    "stock_update_offline_without_cache": (
+        "firmware:\n  type: stock\n  version: '3.111'\n  update: true\n  refresh: never",
+        "offline build",
+    ),
+    "stock_from_github": ("firmware:\n  type: stock\n  source: github\n  update: true", "not distributed through GitHub"),
+    "reconstructed_from_shelly": (
+        "firmware:\n  type: reconstructed\n  source: shelly\n  update: true",
+        "provide only the stock coprocessor firmware",
+    ),
+    "path_with_github_source": ("firmware:\n  version: '51.6'\n  source: github\n  path: x.bin", "does not apply"),
+    "channel_with_local": ("firmware:\n  version: '51.6'\n  path: x.bin\n  channel: beta", "does not apply"),
+    "http_url_refused": (
+        "firmware:\n  version: '51.6'\n  url: http://example.com/fw.bin\n  update: true",
+        "only https://",
+    ),
+    "bad_repository": ("firmware:\n  version: '51.6'\n  repository: nope", "owner/name"),
     "reconstructed_update_without_image": (
         "firmware:\n  type: reconstructed\n  version: '3.111'\n  update: true",
         "needs a 'path'",
@@ -207,7 +231,7 @@ def test_reconstructed_refuses_non_identical_file(tmp_path: Path, dummy_image) -
         f"firmware:\n  type: reconstructed\n  version: '3.111'\n  path: {path}\n  update: true",
     )
     assert res.returncode != 0
-    assert "Hash mismatch" in res.stdout + res.stderr
+    assert "not in the compatibility manifest" in res.stdout + res.stderr
 
 
 def test_url_and_path_exclusive(tmp_path: Path, dummy_image) -> None:
@@ -267,7 +291,7 @@ def test_known_version_with_foreign_image_is_refused(tmp_path: Path, dummy_image
     assert "must be the image listed in the compatibility manifest" in res.stdout + res.stderr
     res = check_config(tmp_path, f"firmware:\n  version: '51.6'\n  path: {path}\n  update: true")
     assert res.returncode != 0
-    assert "Hash mismatch" in res.stdout + res.stderr
+    assert "not in the compatibility manifest" in res.stdout + res.stderr
 
 
 STOCK_IMAGE = os.environ.get("SHELLY_STOCK_IMAGE")
@@ -290,3 +314,18 @@ def test_codegen_reconstructed_from_local_image(tmp_path: Path) -> None:
 def test_codegen_overcurrent_alias(tmp_path: Path) -> None:
     main = generate(tmp_path, VALID["overcurrent_alias_of_v100"])
     assert "set_protection_fault_binary_sensor" in main
+
+
+def test_codegen_no_embedding_without_update(tmp_path: Path) -> None:
+    generate(tmp_path, VALID["url_without_update"])
+    assert "USE_SHD_FIRMWARE_DATA" not in generated_defines(tmp_path)
+    assert not (tmp_path / ".esphome" / "shelly_dimmer" / "firmware" / "images").exists()
+
+
+def test_offline_build_from_cached_local_verified_image(tmp_path: Path, dummy_image) -> None:
+    # A local file is the only source that is read on every build; an unknown one is refused
+    # even offline, and nothing is fetched.
+    path, _ = dummy_image
+    res = check_config(tmp_path, f"firmware:\n  version: latest\n  path: {path}\n  update: true\n  refresh: never")
+    assert res.returncode != 0
+    assert "not in the compatibility manifest" in res.stdout + res.stderr

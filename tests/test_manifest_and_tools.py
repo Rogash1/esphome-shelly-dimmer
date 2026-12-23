@@ -19,10 +19,10 @@ MANIFEST = json.loads((COMPONENT / "firmware_manifest.json").read_text())
 
 
 def load_light():
-    spec = importlib.util.spec_from_file_location("shelly_dimmer_light", COMPONENT / "light.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    """Import light.py as part of its package (it imports .acquisition)."""
+    if str(COMPONENT.parent) not in sys.path:
+        sys.path.insert(0, str(COMPONENT.parent))
+    return importlib.import_module("shelly_dimmer.light")
 
 
 def _entry(entry_id: str) -> dict:
@@ -65,9 +65,8 @@ def test_protocol_unit_tests(tmp_path: Path, name: str) -> None:
 
 
 def test_spiffs_reader_roundtrip() -> None:
-    spec = importlib.util.spec_from_file_location("extract", REPO / "tools" / "extract_stock_firmware.py")
-    extract = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(extract)
+    sys.path.insert(0, str(COMPONENT))
+    from acquisition import spiffs as extract
 
     # Build a tiny SPIFFS image: block 0 = lookup page + index header + 2 data pages.
     page, block = extract.SPIFFS_PAGE, extract.SPIFFS_BLOCK

@@ -74,9 +74,10 @@ def test_generator_refuses_inconsistent_manifests(mutate, message) -> None:
 
 
 def test_python_side_uses_the_manifest() -> None:
-    spec2 = importlib.util.spec_from_file_location("light", COMPONENT / "light.py")
-    light = importlib.util.module_from_spec(spec2)
-    spec2.loader.exec_module(light)
+    import sys
+
+    sys.path.insert(0, str(COMPONENT.parent))
+    light = importlib.import_module("shelly_dimmer.light")
     d2 = {e["version"] for e in MANIFEST["coprocessor_firmware"] if e["protocol"] == "shelly-replacement"}
     assert set(light.KNOWN_FIRMWARE) == d2
     assert light.STOCK_FIRMWARE_VERSION == "3.111"

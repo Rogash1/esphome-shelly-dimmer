@@ -41,6 +41,10 @@ def load(path: Path = MANIFEST) -> dict:
     return manifest
 
 
+LAYOUTS = ("gen1-spiffs", "gen2-littlefs")
+IMAGE_TYPES = ("stock", "reconstructed", "replacement")
+
+
 def parse_version(text: str) -> tuple[int, int]:
     m = re.fullmatch(r"(\d+)\.(\d+)", text)
     if not m or not (0 <= int(m[1]) <= 255 and 0 <= int(m[2]) <= 255):
@@ -49,9 +53,16 @@ def parse_version(text: str) -> tuple[int, int]:
 
 
 def validate(manifest: dict) -> None:
-    if manifest.get("schema") != 2:
-        raise ValueError("manifest schema 2 expected")
+    if manifest.get("schema") != 3:
+        raise ValueError("manifest schema 3 expected")
     models = manifest["models"]
+    for name, model in models.items():
+        fw = model.get("shelly_firmware")
+        if fw is not None:
+            if fw.get("layout") not in LAYOUTS:
+                raise ValueError(f"model {name}: unknown package layout {fw.get('layout')!r}")
+            if not fw.get("apps") or not fw.get("file"):
+                raise ValueError(f"model {name}: shelly_firmware needs 'apps' and 'file'")
     seen: dict[tuple, str] = {}
     ids = set()
     for e in manifest["coprocessor_firmware"]:
@@ -68,6 +79,13 @@ def validate(manifest: dict) -> None:
         for img in e.get("images", []):
             if img["sha256"] not in e["sha256"]:
                 raise ValueError(f"{e['id']}: image hash not listed in sha256")
+            if img.get("type") not in IMAGE_TYPES:
+                raise ValueError(f"{e['id']}: unknown image type {img.get('type')!r}")
+            if not isinstance(img.get("size"), int) or img["size"] <= 0:
+                raise ValueError(f"{e['id']}: every image needs its exact size in bytes")
+            gh = img.get("github")
+            if gh is not None and not all(gh.get(k) for k in ("repository", "release", "asset")):
+                raise ValueError(f"{e['id']}: github needs repository, release and asset")
         if not isinstance(e["hardware_validation"].get("validated"), bool):
             raise ValueError(f"{e['id']}: hardware_validation.validated must be a boolean")
         for model in e["models"]:

@@ -152,25 +152,19 @@ light:
 ```
 
 The reconstructed image is a local build of the source reconstruction of the
-stock firmware ([Rogash1/shelly-dimmer-stm32](https://github.com/Rogash1/shelly-dimmer-stm32)).
-Neither the image nor the reconstructed sources are published: no
-redistribution licence from Shelly / Allterco Robotics is known.  The component flashes it only if its
+stock firmware ([Rogash1/shelly-dimmer-stm32](https://github.com/Rogash1/shelly-dimmer-stm32),
+tag `v1.14.0-reconstruction.1`); no binary is distributed.  The component flashes it only if its
 SHA-256 equals the stock image (`2857249f…a128d5`); any other build is refused
 as not validated.  A device that already reports 3.111 is not reflashed.
 
-To restore the stock firmware without the reconstruction, extract the image
-from Shelly's official firmware package:
-
-```bash
-python3 tools/extract_stock_firmware.py --download -o firmware/stm32_stock_3.111.bin
-```
+To restore the stock firmware, the build can fetch it from Shelly's official servers itself
+(verified TLS; the extracted image must match the manifest):
 
 ```yaml
     firmware:
-      type: stock
-      version: "3.111"
-      path: firmware/stm32_stock_3.111.bin
+      type: stock          # source: shelly is the default for stock
       update: true
+    # replace_stock_firmware is not needed: this installs the stock firmware
 ```
 
 ### Replacement firmware (upstream behaviour)
@@ -184,6 +178,29 @@ light:
       update: true
     # replace_stock_firmware: true   # needed to overwrite a stock firmware
 ```
+
+## Firmware sources (build time)
+
+With `update: true` the build obtains the coprocessor image from one of four sources and
+embeds it only if its SHA-256 and size are listed in the compatibility manifest for the
+model and firmware type, wherever it came from:
+
+| `source` | For | Example |
+|---|---|---|
+| `shelly` | stock firmware from Shelly's official servers (stable/beta channel) | [examples/firmware/shelly-stock.yaml](examples/firmware/shelly-stock.yaml) |
+| `local` | a file you have (extracted stock image, reconstruction build, replacement image) | [examples/firmware/local-file.yaml](examples/firmware/local-file.yaml) |
+| `github` | replacement firmware from GitHub releases | [examples/firmware/github-release.yaml](examples/firmware/github-release.yaml) |
+| `url` | any `https://` URL (as in earlier releases) | [examples/firmware/direct-url.yaml](examples/firmware/direct-url.yaml) |
+
+`version: latest` picks the newest supported image of the source and channel; an unknown image
+is never used, even if it reports a known version.  `firmware: stock` keeps the installed
+firmware without downloading anything ([examples/firmware/keep-stock.yaml](examples/firmware/keep-stock.yaml)).
+Verified images are cached by SHA-256, so explicitly selected versions also build offline
+(`refresh: never`).  Architecture, trust model and manifest maintenance:
+[docs/FIRMWARE_ACQUISITION.md](docs/FIRMWARE_ACQUISITION.md).
+
+Flashing stays limited to the Dimmer 2; the Dimmer 1 and Gen3/Gen4 coprocessors are never
+flashed.
 
 ## Dimmer 1
 
