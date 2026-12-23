@@ -104,7 +104,7 @@ not been tested on hardware by this release; see
 ```yaml
 external_components:
   - source: github://Rogash1/esphome-shelly-dimmer@v1.1.0-rc.1   # all models
-  # - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0      # Dimmer 2 only, stable
+  # - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0      # previous stable (Dimmer 2 only, without the strict checks)
     components: [shelly_dimmer]
 ```
 

@@ -26,7 +26,7 @@ uart:
   baud_rate: 115200
 
 external_components:
-  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0
+  - source: github://Rogash1/esphome-shelly-dimmer@v1.1.0-rc.1
     components: [shelly_dimmer]
 
 # Reconstructed firmware: an image built from the source reconstruction.  It is
@@ -51,7 +51,7 @@ light:
       return x * x;
     power_raw:
       name: Power raw
-    overcurrent:
-      name: Over-current
+    protection_fault:
+      name: Protection fault
     mains_fault:
       name: Mains fault
