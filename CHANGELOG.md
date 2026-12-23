@@ -1,6 +1,11 @@
 # Changelog
 
-## 1.0.0-rc.2 (unreleased)
+## 1.0.0 (2026-12-23)
+Hardware validation: stock-firmware operation confirmed in Home Assistant on one
+Shelly Dimmer 2 (factory STM32 firmware 3.111).  Flashing with `update: true`
+remains untested on hardware.  Changes since rc.2 are documentation only.
+
+## 1.0.0-rc.2
 Based on ESPHome 2026.12.2 `esphome/components/shelly_dimmer`.
 
 Added
@@ -10,6 +15,8 @@ Added
   firmware is identified); `protocol: auto|replacement|stock`.
 * Firmware types `replacement`, `stock`, `reconstructed`; short forms
   `firmware: stock` / `firmware: reconstructed`; local images via `path`.
+* docs/STOCK_POWER.md: estimated `k_apparent` ≈ 47 700 (50 Hz) for devices
+  without calibration, derived from the open-source firmware's current scale.
 * Hash gate: stock/reconstructed images must match the stock SHA-256.
 * `replace_stock_firmware` (default false): the stock firmware is kept.
 * Flash record in the ESP8266 preferences; logs show the origin of a running

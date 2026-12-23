@@ -72,8 +72,11 @@ STM32 (if any) stays untouched.
 * **Warmup:** applied by the STM32 when switching on from off to a level ≤ 10 %;
   while it runs, further brightness commands are ignored by the STM32.
 * **Calibration:** Shelly's dimmer calibration (curve upload) is not implemented.
-* **Validation:** the stock protocol support is derived from the source
-  reconstruction and has not yet been confirmed on a device.
+* **Validation:** on 2026-12-23 the stock protocol support was validated in
+  Home Assistant on one device with the factory STM32 firmware: detection by
+  poll, configuration after the ready flag, switching and dimming, protection
+  sensors, `power_raw` and `power` (with `k_apparent`).  Not covered: flashing
+  an image with `update: true`, 60 Hz mains.
 
 ## Flash size and OTA (ESP8266, 1 MB)
 With `update: true` the build embeds the 38.5 KB STM32 image.  On a 1 MB

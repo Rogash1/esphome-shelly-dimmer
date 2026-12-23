@@ -2,7 +2,7 @@
   "schema": 1,
   "component": {
     "name": "shelly_dimmer",
-    "version": "1.0.0-rc.2",
+    "version": "1.0.0",
     "based_on": "ESPHome 2026.12.2 (esphome/components/shelly_dimmer)",
     "esphome_min": "2026.12.2"
   },
@@ -33,7 +33,13 @@
         "overcurrent": "yes",
         "mains_fault": "yes"
       },
-      "validated_on_hardware": false
+      "validated_on_hardware": true,
+      "hardware_validation": {
+        "date": "2026-12-23",
+        "devices": 1,
+        "scope": "factory stock STM32 firmware: protocol detection, configuration after the ready flag, switching and dimming from Home Assistant, protection sensors, power_raw and power with k_apparent; accepted by the device owner",
+        "not_covered": "flashing the stock image with update: true; 60 Hz mains; factory k_apparent values"
+      }
     },
     {
       "id": "reconstructed-3.111",
@@ -46,10 +52,10 @@
       "default_action": "keep",
       "flash": "only a local build that is byte-identical to stock-3.111; any other build is refused",
       "source": {
-        "project": "Shelly Dimmer 2 STM32 source reconstruction (private, not published)",
+        "project": "Rogash1/shelly-dimmer-stm32 (reconstructed sources not published until redistribution rights are established)",
         "toolchain": "GNU Arm Embedded 10-2020-q4-major (GCC 10.2.1), STM32CubeF0 HAL 1.7.3"
       },
-      "notes": "Indistinguishable from stock-3.111 on the device; the component records whether it flashed the image itself.",
+      "notes": "Byte-identical to stock-3.111, so it runs exactly like the validated stock firmware; flashing it with this component has not been tested on hardware. The component records whether it flashed the image itself.",
       "validated_on_hardware": false
     },
     {

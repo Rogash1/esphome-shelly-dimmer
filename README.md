@@ -24,14 +24,17 @@ platform for the Shelly Dimmer 2, based on ESPHome **2026.12.2**.
   min/max mapping.
 * Everything from the upstream component, unchanged: existing YAML keeps working.
 
-Release candidate **1.0.0-rc.2**.  Stock-firmware support has not yet been
-validated on a device; see [docs/STOCK_PROTOCOL.md](docs/STOCK_PROTOCOL.md).
+Release **1.0.0**.  Stock-firmware operation was validated in Home Assistant on
+one Shelly Dimmer 2 running the factory STM32 firmware (detection, switching,
+dimming, fault sensors, power).  Flashing an STM32 image with `update: true` has
+not been tested on hardware by this release; see
+[docs/STOCK_PROTOCOL.md](docs/STOCK_PROTOCOL.md).
 
 ## Installation
 
 ```yaml
 external_components:
-  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0-rc.2
+  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0
     components: [shelly_dimmer]
 ```
 
@@ -77,7 +80,9 @@ light:
 ```
 
 The reconstructed image is a local build of the source reconstruction of the
-stock firmware.  It is not published.  The component flashes it only if its
+stock firmware ([Rogash1/shelly-dimmer-stm32](https://github.com/Rogash1/shelly-dimmer-stm32)).
+Neither the image nor the reconstructed sources are published: no
+redistribution licence from Shelly / Allterco Robotics is known.  The component flashes it only if its
 SHA-256 equals the stock image (`2857249f…a128d5`); any other build is refused
 as not validated.  A device that already reports 3.111 is not reflashed.
 

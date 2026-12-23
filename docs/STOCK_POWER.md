@@ -56,7 +56,51 @@ Open points:
 * The meaning of the further status field that suppresses the 1.4 factor at
   60 Hz is unknown.  The component applies the 1.4 factor whenever
   `bypass: false`.
-* Typical factory values of `k_apparent` are unknown.
+* Typical factory values of `k_apparent` are unknown.  An estimate derived from
+  the open-source firmware follows below.
+
+## Estimate without calibration: `k_apparent ≈ 47 700` (50 Hz)
+The open-source replacement firmware (jamesturton/shelly-dimmer-stm32 v51.7,
+`src/main.c`) samples the **same current sensor** (ADC channel 8, PB0, 12 bit,
+3.3 V) and carries a current scale: `get_current()` reports
+`1448 × 556 / mean|sample − offset|`, which the ESPHome component turns into
+`I = mean|sample − offset| / 556` A.  So the open-source firmware assumes
+556 ADC counts of mean absolute deviation per ampere.
+
+For a sinusoidal current with RMS value I, the mean absolute deviation is
+`2/π × peak`, so the peak deviation is `556 × π/2 × I ≈ 873 counts/A`.  Using
+that in the stock formula above (groups of 16 samples, sine weights, one mains
+period), a purely resistive load at 100 % gives:
+
+| Mains | groups | raw per watt | k_apparent = 10⁶ / (raw per watt) |
+|------:|-------:|-------------:|----------------------------------:|
+| 50 Hz | 60 | ≈ 20.95 | **≈ 47 700** |
+| 60 Hz | 50 | ≈ 17.43 | ≈ 57 400 (factor 1.20 against 50 Hz) |
+
+The numbers come from a simulation of the stock sampling (952 or 793 samples per
+period, group means, sine weights).  The hand result, `30 × 873 × 3.3/4096 ≈ 21.1`
+raw per watt at 50 Hz, agrees.  `mains_voltage` cancels out: the stock value is
+already a voltage × current product.
+
+Plausibility check: at 873 counts/A, the stock over-current latch (a peak
+deviation of at least `3600 − offset` ≈ 1550 counts) trips at about 1.26 A RMS,
+about 290 W at 230 V.  That is a reasonable margin above the dimmer's rated
+load, while the ADC itself would clip only at about 380 W.
+
+Limits of the estimate:
+* The 556 counts/A of the open-source firmware is an uncommented constant
+  ("Fix these magic numbers!"); how it was calibrated is not documented.
+* Component tolerances (shunt or sensor gain, ADC reference) vary from device to
+  device.  Expect an error of roughly ±15 %.
+* With phase-cut (dimmed) or non-resistive loads, both the stock estimate and
+  Shelly's displayed value are approximations.
+* At 60 Hz, the component multiplies by `corr60hz / 1000` (and by 1.4 unless
+  `bypass: true`).  For the plain geometric factor 1.20, use
+  `k_apparent: 47700, corr60hz: 1200, bypass: true`.
+
+Use the estimate only when no calibration is possible (no reference load, or
+the Shelly configuration was lost when the device was reflashed).  The component
+does **not** apply it on its own; `k_apparent: 0` still means "no power value".
 
 ## Calibrating `k_apparent`
 1. Add the `power_raw` sensor.
