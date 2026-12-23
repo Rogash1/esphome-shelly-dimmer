@@ -103,8 +103,9 @@ not been tested on hardware by this release; see
 
 ```yaml
 external_components:
-  - source: github://Rogash1/esphome-shelly-dimmer@v1.1.0-rc.1   # all models
-  # - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0      # previous stable (Dimmer 2 only, without the strict checks)
+  - source: github://Rogash1/esphome-shelly-dimmer@v1.2.0-rc.1   # all models, firmware sources (pre-release)
+  # - source: github://Rogash1/esphome-shelly-dimmer@v1.1.0-rc.1 # all models, without build-time acquisition
+  # - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0      # stable (Dimmer 2 only, without the strict checks)
     components: [shelly_dimmer]
 ```
 
@@ -181,6 +182,7 @@ light:
 
 ## Firmware sources (build time)
 
+Available from 1.2.0-rc.1.
 With `update: true` the build obtains the coprocessor image from one of four sources and
 embeds it only if its SHA-256 and size are listed in the compatibility manifest for the
 model and firmware type, wherever it came from:

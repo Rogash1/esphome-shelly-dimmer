@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased (planned 1.2.0)
-Build-time firmware acquisition and verification.
+## 1.2.0-rc.1
+Build-time firmware acquisition and verification (pre-release; 1.0.0 stays the stable
+release until further hardware validation).
 * `firmware:` gains `source` (`shelly`, `local`, `github`, `url`), `channel` (`stable`/`beta`),
   `version: latest`, `repository`/`release`/`asset` and `refresh` (`never` = offline).  Type
   (stock/reconstructed/replacement) and source are separate.  Existing configurations keep
