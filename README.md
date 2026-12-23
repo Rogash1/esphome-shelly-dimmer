@@ -2,111 +2,158 @@
 
 External-component version of ESPHome's
 [`shelly_dimmer`](https://esphome.io/components/light/shelly_dimmer/) light
-platform for the Shelly Dimmer 2, based on ESPHome **2026.12.2**.  Additions:
+platform for the Shelly Dimmer 2, based on ESPHome **2026.12.2**.
 
-* **Stock STM32 firmware.**  Talks to the STM32 firmware that ships with Shelly
-  firmware 1.14.0 (version `3.111`), so the coprocessor no longer has to be
-  reflashed with the replacement firmware.
-* **Protocol detection.**  `protocol: auto` (the default) finds out at start-up
-  which firmware the STM32 runs.
-* **`brightness_transform`.**  An optional user curve applied to the relative
-  brightness before the min/max mapping.
-* **Reconstructed stock firmware as a flash target.**  `firmware: {version: "3.111",
-  update: true}` flashes the source reconstruction of the stock firmware from
-  [shelly-dimmer-stm32](https://github.com/Rogash1/shelly-dimmer-stm32).  Devices
-  that already run the stock firmware report the same version and are **not**
-  reflashed.
+* **Keeps the STM32 coprocessor as it is.**  Works with the stock STM32 firmware
+  of Shelly firmware 1.14.0 (version 3.111) and with the open-source replacement
+  firmware (v51.x).  Nothing is flashed unless you ask for it, and a stock
+  firmware is never replaced unless you allow it explicitly.
+* **Safe protocol detection.**  The firmware is identified with a poll, the only
+  command that neither firmware acts on, so detection cannot switch the light
+  or change its brightness.
+* **Stock vs. reconstructed.**  `firmware: stock` and `firmware: reconstructed`
+  are separate types.  The logs show which one you configured and whether this
+  node flashed the running image.
+* **No unverified watts.**  With the stock firmware, power in W needs the
+  device's calibration factor.  The raw estimate is available as a unitless
+  diagnostic sensor.
+* **Fault reporting.**  Over-current and mains-frequency faults latched by the
+  STM32 are logged and available as binary sensors.  Protection itself stays in
+  the STM32.
+* **`brightness_transform`.**  Optional user curve applied before the
+  min/max mapping.
+* Everything from the upstream component, unchanged: existing YAML keeps working.
 
-## Use
+Release candidate **1.0.0-rc.1**.  Stock-firmware support has not yet been
+validated on a device; see [docs/STOCK_PROTOCOL.md](docs/STOCK_PROTOCOL.md).
+
+## Installation
 
 ```yaml
 external_components:
-  - source: github://Rogash1/esphome-shelly-dimmer@main
+  - source: github://Rogash1/esphome-shelly-dimmer@v1.0.0-rc.1
     components: [shelly_dimmer]
 ```
 
-### Keep the stock STM32 firmware (no flashing)
+Complete device configurations: [examples/](examples/).
+
+## Configurations
+
+### Stock STM32 firmware (recommended for devices that still have it)
 
 ```yaml
 light:
   - platform: shelly_dimmer
-    name: Dimmer
-    firmware: stock          # = version 3.111, update: false
-    leading_edge: false
+    name: Light
+    firmware: stock              # version 3.111, never flashed
     min_brightness: 50
     max_brightness: 950
-    power:
-      name: Power            # raw estimate x stock_power_scale, see below
+    brightness_transform: !lambda return x * x;
+    power_raw:                   # unitless estimate, see docs/STOCK_POWER.md
+      name: Power raw
+    overcurrent:
+      name: Over-current
+    mains_fault:
+      name: Mains fault
+    # Power in W only with the device's calibration factor:
+    # stock_power_calibration:
+    #   k_apparent: 1000000
+    # power:
+    #   name: Power
 ```
 
-### Replacement firmware (unchanged behaviour)
+### Reconstructed firmware
 
 ```yaml
 light:
   - platform: shelly_dimmer
-    name: Dimmer
+    name: Light
     firmware:
-      version: "51.6"
+      type: reconstructed
+      version: "3.111"
+      # To install it on a device that runs the replacement firmware:
+      # path: firmware/shelly-dimmer2-stm32-v1.14.0-reconstructed.bin
+      # update: true
+```
+
+The reconstructed image is a local build of the source reconstruction of the
+stock firmware.  It is not published.  The component flashes it only if its
+SHA-256 equals the stock image (`2857249f…a128d5`); any other build is refused
+as not validated.  A device that already reports 3.111 is not reflashed.
+
+To restore the stock firmware without the reconstruction, extract the image
+from Shelly's official firmware package:
+
+```bash
+python3 tools/extract_stock_firmware.py --download -o firmware/stm32_stock_3.111.bin
+```
+
+```yaml
+    firmware:
+      type: stock
+      version: "3.111"
+      path: firmware/stm32_stock_3.111.bin
       update: true
 ```
 
-### Flash the reconstructed stock firmware
+### Replacement firmware (upstream behaviour)
 
 ```yaml
 light:
   - platform: shelly_dimmer
-    name: Dimmer
+    name: Light
     firmware:
-      version: "3.111"
-      update: true           # flashes only if the STM32 does not report 3.111
+      version: "51.6"
+      update: true
+    # replace_stock_firmware: true   # needed to overwrite a stock firmware
 ```
 
 ## Options added to the upstream component
 
 | option | default | meaning |
 |---|---|---|
-| `firmware: stock` | – | Alias for `version: "3.111"`.  With `update: false` (the default) no image is downloaded or flashed. |
-| `protocol` | `auto` | `auto`, `replacement` or `stock`.  `auto` sends the replacement version request (0x11) first, which the stock firmware ignores, and the stock version request (0x01) only if 0x11 got no reply.  A forced protocol skips the other probe.  If nothing answers, the protocol of the configured firmware version is used. |
-| `stock_power_scale` | `1.0` | Multiplier for the raw power estimate of the stock firmware.  **Its unit is not known yet:** calibrate it against a reference meter before you trust the value. |
-| `brightness_transform` | – | Lambda `float x -> optional<float>`, `x` in 0..1 (0 itself is never passed).  An empty or non-finite result keeps `x`.  The result is clamped to 0..1, then mapped to `min_brightness`..`max_brightness`. |
+| `firmware: stock` / `firmware: reconstructed` | – | Short forms for `type: stock` / `type: reconstructed`, version `3.111`. |
+| `firmware: type` | from the version | `replacement`, `stock` or `reconstructed`.  A 3.x version without a type means `stock`. |
+| `firmware: path` | – | Local image file (alternative to `url`). |
+| `protocol` | `auto` | `auto`, `replacement` or `stock`.  A forced protocol that the STM32 does not speak blocks all commands. |
+| `replace_stock_firmware` | `false` | Allow `update: true` with a replacement firmware to overwrite a detected stock firmware. |
+| `stock_power_calibration` | – | `k_apparent` (required), `corr60hz`, `bypass`: Shelly's per-device power calibration, see [docs/STOCK_POWER.md](docs/STOCK_POWER.md). |
+| `power_raw` | – | Sensor: raw stock power estimate, no unit. |
+| `overcurrent`, `mains_fault` | – | Binary sensors: protection latched by the stock STM32 firmware. |
+| `brightness_transform` | – | Lambda `float x -> optional<float>`; an empty or non-finite result keeps `x`; clamped to 0..1, then mapped to `min_brightness`..`max_brightness`. |
 
-Any upstream configuration stays valid.  A firmware version without a URL is
-now accepted when `update: false`, because nothing is downloaded in that case.
+### Behaviour changes compared with upstream
+* An STM32 that runs the stock firmware is **not** overwritten by `update: true`
+  unless `replace_stock_firmware: true` is set.  Upstream would flash it.
+* Commands that change the light are sent only after the firmware has been
+  identified.  If the STM32 never answers, the light is not controlled.
+  Upstream sent commands blindly.
+* `firmware` versions without a URL are accepted when `update: false`.
 
-## Stock protocol support
+## Firmware compatibility manifest
+[firmware_manifest.json](firmware_manifest.json) lists every firmware the
+component knows: type, version, protocol, SHA-256, source, whether it may be
+redistributed, and which sensors work.
 
-Command map of the stock firmware (see `docs/PROTOCOL.md` in shelly-dimmer-stm32):
-
-| function | replacement | stock |
-|---|---|---|
-| version | 0x11 | 0x01 (`3.111`) |
-| set brightness | 0x01 | 0x02 |
-| poll | 0x10 (17 bytes) | 0x10 (16 bytes) |
-| settings | 0x20 (10 bytes) | 0x20 (12 bytes) |
-
-In stock mode the component:
-* sends the settings (leading/trailing edge, warmup level and time,
-  zero-cross threshold 10 samples) with level 0, then the brightness with 0x02.
-  The stock firmware acknowledges a settings frame only when it applies the level
-  directly.
-* reads the level, the raw power estimate, the protection flags and the status
-  flags from the poll.  Over-current and mains-frequency faults are logged as
-  warnings.  The firmware itself switches the output off on these faults; the
-  component does not override that.
-* publishes no voltage or current, because the stock firmware does not report them.
-
-The stock-protocol support is derived from the source reconstruction and has
-**not yet been tested on a device**.
+## Tests
+```bash
+pip install esphome==2026.12.2 pytest
+pytest tests                       # config validation, code generation, protocol unit tests
+bash tests/compile_examples.sh     # full ESP8266 builds of examples/
+```
+Optional: `SHELLY_STOCK_IMAGE=<stm.bin>` and `SHELLY_SHDM2_PACKAGE=<SHDM-2.zip>`
+enable the tests that need the real stock image (never part of this repository).
 
 ## Safety
-
-The Shelly Dimmer 2 switches mains voltage.  Flash the STM32 only on a
-disconnected device, on an isolated bench supply, or with a tested setup.  A
-byte-identical firmware image says nothing about the electrical safety of
-the installation.
+The Shelly Dimmer 2 switches mains voltage and has no galvanic isolation.
+Flash the ESP8266 or the STM32 only on a disconnected device with a suitable
+setup.  An identical firmware image says nothing about the electrical safety
+of an installation.
 
 ## License
-
-Derived from ESPHome (`esphome/components/shelly_dimmer`, tag 2026.12.2).  The
-C++ files are licensed under GPLv3 and the Python files under MIT, as in
-ESPHome; see [LICENSE](LICENSE).
+Derived from ESPHome (`esphome/components/shelly_dimmer`, tag 2026.12.2;
+copyright © 2019 ESPHome).  As in ESPHome, the C++ files are licensed under
+GPLv3 and the Python files and everything else under MIT; see
+[LICENSE](LICENSE).  The stock Shelly firmware is **not** included or
+redistributed.  `tools/extract_stock_firmware.py` extracts it from the
+official package that you download from Shelly.

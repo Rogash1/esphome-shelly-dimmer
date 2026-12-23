@@ -4,30 +4,34 @@
 
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
+#include "esphome/components/binary_sensor/binary_sensor.h"
 #include "esphome/components/light/light_output.h"
 #include "esphome/components/sensor/sensor.h"
 #include "esphome/components/uart/uart.h"
 
 #include "esphome/core/frame_reader.h"
 
+#include "shelly_protocol.h"
+
 #include <functional>
 #include <optional>
 
 namespace esphome::shelly_dimmer {
 
-/// Host protocol spoken by the STM32 firmware.
-enum class Protocol : uint8_t {
-  UNKNOWN = 0,
-  /// Open-source replacement firmware (jamesturton/shelly-dimmer-stm32, v51.x).
-  REPLACEMENT = 1,
-  /// Stock firmware shipped with Shelly Dimmer 2 firmware 1.14.0 (version 3.111).
-  STOCK = 2,
-};
+using proto::FirmwareType;
+using proto::Protocol;
 
 class ShellyDimmer final : public PollingComponent, public light::LightOutput, public uart::UARTDevice {
   SUB_SENSOR(power)
   SUB_SENSOR(voltage)
   SUB_SENSOR(current)
+  /// Stock firmware only: uncalibrated power estimate (no unit), for calibrating k_apparent.
+  SUB_SENSOR(power_raw)
+  /// Stock firmware only: over-current protection latched by the STM32.
+  SUB_BINARY_SENSOR(overcurrent)
+  /// Stock firmware only: mains frequency fault latched by the STM32.
+  SUB_BINARY_SENSOR(mains_fault)
 
  private:
   // Holds the largest reply, a 24 byte poll (stock firmware: 23 bytes)
@@ -62,16 +66,23 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   void set_fade_rate(uint16_t fade_rate) { this->fade_rate_ = fade_rate; }
   void set_min_brightness(uint16_t min_brightness) { this->min_brightness_ = min_brightness; }
   void set_max_brightness(uint16_t max_brightness) { this->max_brightness_ = max_brightness; }
-  /// Multiplier for the raw power estimate reported by the stock firmware.
-  void set_stock_power_scale(float scale) { this->stock_power_scale_ = scale; }
-  /// Protocol to use: UNKNOWN = detect at start-up (default), or force one.
-  void set_protocol(Protocol protocol) { this->configured_protocol_ = protocol; }
-  /// Protocol detected at start-up.
-  Protocol get_protocol() const { return this->protocol_; }
   /// Optional user curve applied to the relative brightness before the min/max mapping.
   void set_brightness_transform(std::function<std::optional<float>(float)> transform) {
     this->brightness_transform_ = std::move(transform);
   }
+  /// Firmware the configuration expects, and whether it may be flashed.
+  void set_firmware_type(FirmwareType type) { this->firmware_type_ = type; }
+  void set_update(bool update) { this->update_ = update; }
+  /// Allow replacing a detected stock firmware with the replacement firmware.
+  void set_replace_stock_firmware(bool allow) { this->replace_stock_firmware_ = allow; }
+  /// Protocol to use: UNKNOWN = detect (default), or require one.
+  void set_protocol(Protocol protocol) { this->configured_protocol_ = protocol; }
+  void set_stock_power_calibration(int32_t k_apparent, int32_t corr60hz, bool bypass) {
+    this->stock_power_cal_ = {k_apparent, corr60hz, bypass};
+  }
+
+  /// Protocol detected at start-up.
+  Protocol get_protocol() const { return this->protocol_; }
 
  protected:
   GPIOPin *pin_nrst_;
@@ -87,25 +98,46 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   uint8_t version_major_{0};
   uint8_t version_minor_{0};
   Protocol protocol_{Protocol::UNKNOWN};
-  Protocol configured_protocol_{Protocol::UNKNOWN};
-  // Protocol used to interpret the reply to the command in flight.
-  Protocol tx_protocol_{Protocol::UNKNOWN};
+  bool forced_mismatch_{false};
+  // True while the start-up poll is in flight: replies are only measured, not interpreted.
+  bool detecting_{false};
+  // Payload length of the detection poll reply (-1: none).
+  int16_t detect_poll_len_{-1};
 
   // Configuration.
+  FirmwareType firmware_type_{FirmwareType::REPLACEMENT};
+  bool update_{false};
+  bool replace_stock_firmware_{false};
+  Protocol configured_protocol_{Protocol::UNKNOWN};
   bool leading_edge_{false};
   uint16_t warmup_brightness_{100};
   uint16_t warmup_time_{20};
   uint16_t fade_rate_{0};
   uint16_t min_brightness_{0};
   uint16_t max_brightness_{1000};
-  float stock_power_scale_{1.0f};
+  proto::StockPowerCalibration stock_power_cal_{};
   uint16_t last_protection_flags_{0};
 
   std::function<std::optional<float>(float)> brightness_transform_{};
   light::LightState *state_{nullptr};
 
+  // Record of an image this node flashed, kept in the ESP8266 preferences.  The stock and the
+  // reconstructed firmware are byte-identical and both report 3.111, so this record is the only
+  // way the logs can tell a reconstructed image flashed by this node from a factory firmware.
+  struct FlashRecord {
+    uint32_t magic;
+    uint8_t type;
+    uint8_t major;
+    uint8_t minor;
+    uint8_t reserved;
+  };
+  static constexpr uint32_t FLASH_RECORD_MAGIC = 0x53444d32;  // "SDM2"
+  ESPPreferenceObject flash_pref_;
+  FlashRecord flash_record_{};
+
   bool ready_{false};
-  uint16_t brightness_;
+  bool configured_{false};
+  uint16_t brightness_{0};
 
   /// Convert relative brightness into a dimmer brightness value.
   uint16_t convert_brightness_(float brightness);
@@ -116,14 +148,18 @@ class ShellyDimmer final : public PollingComponent, public light::LightOutput, p
   /// Sends dimmer configuration.
   void send_settings_();
 
-  /// Protocol used for commands: the detected one, else the configured one.
-  Protocol active_protocol_() const;
-
-  /// Queries the firmware version, detecting the protocol (replacement first, then stock).
+  /// Detects the protocol with a poll (the only command both firmwares handle without side
+  /// effects), then queries the version with the command of the detected protocol.
   void detect_firmware_();
+
+  /// Sends settings and the current brightness once the protocol is known.
+  void configure_dimmer_();
 
   /// Handles a reply of the stock firmware.
   bool handle_stock_frame_(uint8_t cmd, const uint8_t *payload, uint8_t payload_len);
+
+  /// Describes where a running 3.111 image came from, as far as this node knows.
+  const char *image_origin_() const;
 
   /// Performs a firmware upgrade.
   bool upgrade_firmware_();
