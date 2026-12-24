@@ -1,14 +1,14 @@
 import json
 import logging
-import re
 from pathlib import Path
+import re
 from typing import Any
 
-import esphome.codegen as cg
-import esphome.config_validation as cv
 from esphome import external_files, pins
+import esphome.codegen as cg
 from esphome.components import binary_sensor, light, sensor, uart
 from esphome.components.const import CONF_FIRMWARE, CONF_SHA256
+import esphome.config_validation as cv
 from esphome.const import (
     CONF_CURRENT,
     CONF_GAMMA_CORRECT,
@@ -128,7 +128,9 @@ def _image(entry: dict, image_type: str) -> dict:
 
 
 def supported_versions(model: str) -> str:
-    return ", ".join(f"{e['version']} ({e['protocol']})" for e in manifest_entries(model))
+    return ", ".join(
+        f"{e['version']} ({e['protocol']})" for e in manifest_entries(model)
+    )
 
 
 # Stock STM32 firmware of the Dimmer 2 (stm.bin in Shelly SHDM-2 firmware 1.14.0).  It is not
@@ -173,7 +175,15 @@ CONF_CHANNEL = "channel"
 CONF_REPOSITORY = "repository"
 CONF_RELEASE = "release"
 CONF_ASSET = "asset"
-ACQUISITION_KEYS = (CONF_SOURCE, CONF_CHANNEL, CONF_PATH, CONF_URL, CONF_REPOSITORY, CONF_RELEASE, CONF_ASSET)
+ACQUISITION_KEYS = (
+    CONF_SOURCE,
+    CONF_CHANNEL,
+    CONF_PATH,
+    CONF_URL,
+    CONF_REPOSITORY,
+    CONF_RELEASE,
+    CONF_ASSET,
+)
 REFRESH_NEVER = "never"
 DEFAULT_REFRESH = 86400
 
@@ -182,8 +192,12 @@ _RESOLVED: dict[str, bytes] = {}
 
 
 def _resolver(offline: bool) -> acquisition.Resolver:
-    cache = acquisition.Cache(external_files.compute_local_file_dir(DOMAIN) / "firmware")
-    return acquisition.Resolver(MANIFEST, cache, acquisition.RequestsTransport(), offline=offline)
+    cache = acquisition.Cache(
+        external_files.compute_local_file_dir(DOMAIN) / "firmware"
+    )
+    return acquisition.Resolver(
+        MANIFEST, cache, acquisition.RequestsTransport(), offline=offline
+    )
 
 
 def _request(config: ConfigType, model: str) -> acquisition.Request:
@@ -291,40 +305,45 @@ def validate_firmware(value: ConfigType) -> ConfigType:
         raise cv.Invalid(f"Use either '{CONF_URL}' or '{CONF_PATH}', not both")
     if version == acquisition.LATEST:
         source_hint = config.get(CONF_SOURCE)
-        fw_type = config.setdefault(CONF_TYPE, TYPE_STOCK if source_hint == "shelly" else TYPE_REPLACEMENT)
+        fw_type = config.setdefault(
+            CONF_TYPE, TYPE_STOCK if source_hint == "shelly" else TYPE_REPLACEMENT
+        )
     else:
         major, _ = parse_firmware_version(version)
         # Older configurations name only a version: 3.x is the stock firmware.
-        fw_type = config.setdefault(CONF_TYPE, TYPE_STOCK if major == 3 else TYPE_REPLACEMENT)
+        fw_type = config.setdefault(
+            CONF_TYPE, TYPE_STOCK if major == 3 else TYPE_REPLACEMENT
+        )
 
     if fw_type in (TYPE_STOCK, TYPE_RECONSTRUCTED):
         if version not in (acquisition.LATEST, STOCK_FIRMWARE_VERSION):
-            raise cv.Invalid(f"Firmware type '{fw_type}' is version {STOCK_FIRMWARE_VERSION}, not {version}")
+            raise cv.Invalid(
+                f"Firmware type '{fw_type}' is version {STOCK_FIRMWARE_VERSION}, not {version}"
+            )
         sha = config.get(CONF_SHA256, STOCK_FIRMWARE_SHA256)
         if sha != STOCK_FIRMWARE_SHA256:
             raise cv.Invalid(
                 f"Firmware type '{fw_type}' must be byte-identical to the stock image "
                 f"(SHA-256 {STOCK_FIRMWARE_SHA256}); other builds are not validated and are refused"
             )
-    else:
-        if version != acquisition.LATEST:
-            if parse_firmware_version(version)[0] == 3:
-                raise cv.Invalid(
-                    f"Version {version} is the stock firmware; use 'type: {TYPE_STOCK}' or '{TYPE_RECONSTRUCTED}'"
-                )
-            known = KNOWN_FIRMWARE.get(version)
-            if known is None:
-                # Only coprocessor firmware listed in the compatibility manifest is supported, with
-                # or without update; an unknown version is never flashed or driven.
-                raise cv.Invalid(
-                    f"Coprocessor firmware {version} is unknown: it is not in the compatibility "
-                    f"manifest for dimmer2 (supported: {supported_versions('dimmer2')})"
-                )
-            if config.get(CONF_SHA256, known[1]) != known[1]:
-                raise cv.Invalid(
-                    f"Firmware {version} must be the image listed in the compatibility manifest "
-                    f"(SHA-256 {known[1]}); other images are refused"
-                )
+    elif version != acquisition.LATEST:
+        if parse_firmware_version(version)[0] == 3:
+            raise cv.Invalid(
+                f"Version {version} is the stock firmware; use 'type: {TYPE_STOCK}' or '{TYPE_RECONSTRUCTED}'"
+            )
+        known = KNOWN_FIRMWARE.get(version)
+        if known is None:
+            # Only coprocessor firmware listed in the compatibility manifest is supported, with
+            # or without update; an unknown version is never flashed or driven.
+            raise cv.Invalid(
+                f"Coprocessor firmware {version} is unknown: it is not in the compatibility "
+                f"manifest for dimmer2 (supported: {supported_versions('dimmer2')})"
+            )
+        if config.get(CONF_SHA256, known[1]) != known[1]:
+            raise cv.Invalid(
+                f"Firmware {version} must be the image listed in the compatibility manifest "
+                f"(SHA-256 {known[1]}); other images are refused"
+            )
 
     source = _infer_source(config)
     explicit = any(k in value for k in ACQUISITION_KEYS)
@@ -339,7 +358,9 @@ def validate_firmware(value: ConfigType) -> ConfigType:
         config[CONF_SOURCE] = source
         if explicit or config[CONF_UPDATE]:
             try:
-                acquisition.validate_request(_request(config, "dimmer2"), acquisition.Manifest(MANIFEST))
+                acquisition.validate_request(
+                    _request(config, "dimmer2"), acquisition.Manifest(MANIFEST)
+                )
             except acquisition.AcquisitionError as e:
                 raise cv.Invalid(str(e)) from e
 
@@ -352,7 +373,11 @@ def validate_firmware(value: ConfigType) -> ConfigType:
         # version for the runtime's informational "configured version" only.
         if version == acquisition.LATEST:
             config[CONF_VERSION] = max(
-                (e["version"] for e in manifest_entries("dimmer2") if any(i["type"] == fw_type for i in e["images"])),
+                (
+                    e["version"]
+                    for e in manifest_entries("dimmer2")
+                    if any(i["type"] == fw_type for i in e["images"])
+                ),
                 key=parse_firmware_version,
             )
         if fw_type in (TYPE_STOCK, TYPE_RECONSTRUCTED):
@@ -400,7 +425,7 @@ def validate_protocol(config: ConfigType) -> ConfigType:
     protocol = config[CONF_PROTOCOL]
     fw = config[CONF_FIRMWARE]
     expected = TYPE_REPLACEMENT if fw[CONF_TYPE] == TYPE_REPLACEMENT else "stock"
-    if protocol != "auto" and protocol != expected:
+    if protocol not in ("auto", expected):
         raise cv.Invalid(
             f"'{CONF_PROTOCOL}: {protocol}' does not match firmware type '{fw[CONF_TYPE]}', "
             f"which uses the {expected} protocol"
@@ -456,11 +481,15 @@ DIMMER2_SCHEMA = (
             # Stock firmware: protection latches of the STM32.  Bit 4 (ADC peak limit) is not
             # hardware-verified as over-current, hence the generic name; 'overcurrent' is the
             # deprecated key of component 1.0.0.
-            cv.Exclusive(CONF_PROTECTION_FAULT, "protection_fault"): binary_sensor.binary_sensor_schema(
+            cv.Exclusive(
+                CONF_PROTECTION_FAULT, "protection_fault"
+            ): binary_sensor.binary_sensor_schema(
                 device_class=DEVICE_CLASS_PROBLEM,
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
-            cv.Exclusive(CONF_OVERCURRENT, "protection_fault"): binary_sensor.binary_sensor_schema(
+            cv.Exclusive(
+                CONF_OVERCURRENT, "protection_fault"
+            ): binary_sensor.binary_sensor_schema(
                 device_class=DEVICE_CLASS_PROBLEM,
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
@@ -492,7 +521,9 @@ def _d1_firmware(value: Any) -> ConfigType:
         value = {CONF_TYPE: value}
     value = cv.Schema(
         {
-            cv.Optional(CONF_TYPE, default=TYPE_STOCK): cv.one_of(TYPE_STOCK, lower=True),
+            cv.Optional(CONF_TYPE, default=TYPE_STOCK): cv.one_of(
+                TYPE_STOCK, lower=True
+            ),
             cv.Optional(CONF_VERSION, default=D1_FIRMWARE_VERSION): cv.one_of(
                 D1_FIRMWARE_VERSION
             ),
@@ -544,7 +575,8 @@ DIMMER1_SCHEMA = (
             ),
             cv.Optional(CONF_GAMMA_CORRECT, default=1.0): cv.positive_float,
         }
-    ).extend(cv.polling_component_schema("10s"))
+    )
+    .extend(cv.polling_component_schema("10s"))
     .extend(uart.UART_DEVICE_SCHEMA)
 )
 
@@ -604,11 +636,11 @@ STES_SCHEMA = (
             cv.Optional(CONF_BOOT0_PIN, default="GPIO5"): pins.gpio_output_pin_schema,
             cv.Optional(CONF_BRIGHTNESS_TRANSFORM): cv.returning_lambda,
             cv.Optional(CONF_MIN_BRIGHTNESS, default=0): cv.int_range(min=0, max=1000),
-            cv.Optional(CONF_MAX_BRIGHTNESS, default=1000): cv.int_range(min=0, max=1000),
+            cv.Optional(CONF_MAX_BRIGHTNESS, default=1000): cv.int_range(
+                min=0, max=1000
+            ),
             # Ramp the coprocessor applies to each level change (0.1 s steps, 0.1..200 s).
-            cv.Optional(
-                CONF_COPROCESSOR_TRANSITION, default="100ms"
-            ): cv.All(
+            cv.Optional(CONF_COPROCESSOR_TRANSITION, default="100ms"): cv.All(
                 cv.positive_time_period_milliseconds,
                 cv.Range(
                     min=cv.TimePeriod(milliseconds=100),
@@ -680,7 +712,9 @@ def FINAL_VALIDATE_SCHEMA(config: ConfigType) -> ConfigType:
     model = config[CONF_MODEL]
     if model in STES_MODELS:
         if not CORE.is_esp32:
-            raise cv.Invalid(f"Model '{model}' runs on an ESP32 ({STES_VARIANTS[model]})")
+            raise cv.Invalid(
+                f"Model '{model}' runs on an ESP32 ({STES_VARIANTS[model]})"
+            )
         from esphome.components.esp32 import get_esp32_variant
 
         if (variant := get_esp32_variant()) != STES_VARIANTS[model]:

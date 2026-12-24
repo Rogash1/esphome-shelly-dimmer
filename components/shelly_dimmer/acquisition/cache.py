@@ -7,13 +7,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 import re
 import time
-from pathlib import Path
 
 
 def _key(text: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]+", "_", text)[:120] + "-" + hashlib.sha256(text.encode()).hexdigest()[:10]
+    return (
+        re.sub(r"[^A-Za-z0-9._-]+", "_", text)[:120]
+        + "-"
+        + hashlib.sha256(text.encode()).hexdigest()[:10]
+    )
 
 
 class Cache:

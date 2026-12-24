@@ -8,11 +8,11 @@ SHA-256 for its file system part, which is checked before extraction.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import io
 import json
 import zipfile
-from dataclasses import dataclass
 
 from .littlefs import LittleFS, LittleFSError
 from .spiffs import SpiffsError, spiffs_read
@@ -44,7 +44,9 @@ def _read(z: zipfile.ZipFile, name: str) -> bytes:
         raise PackageError(f"corrupted package: cannot read {name}: {e}") from e
 
 
-def extract_coprocessor(package: bytes, layout: str, filename: str) -> tuple[bytes, PackageInfo]:
+def extract_coprocessor(
+    package: bytes, layout: str, filename: str
+) -> tuple[bytes, PackageInfo]:
     """Return (coprocessor image, package info) of an official Shelly package."""
     if len(package) > MAX_PACKAGE_SIZE:
         raise PackageError(f"package too large ({len(package)} bytes)")
@@ -55,7 +57,10 @@ def extract_coprocessor(package: bytes, layout: str, filename: str) -> tuple[byt
     except zipfile.BadZipFile as e:
         raise PackageError(f"not a valid firmware package (zip): {e}") from e
     if layout == "gen1-spiffs":
-        man_name = next((n for n in names if n.count("/") == 1 and n.endswith("/manifest.json")), None)
+        man_name = next(
+            (n for n in names if n.count("/") == 1 and n.endswith("/manifest.json")),
+            None,
+        )
     elif layout == "gen2-littlefs":
         man_name = "manifest.json" if "manifest.json" in names else None
     else:
@@ -74,7 +79,9 @@ def extract_coprocessor(package: bytes, layout: str, filename: str) -> tuple[byt
     fs = _read(z, fs_name)
     expected = fs_part.get("cs_sha256")
     if expected and hashlib.sha256(fs).hexdigest() != expected.lower():
-        raise PackageError("package file system does not match the SHA-256 in the package manifest (corrupted)")
+        raise PackageError(
+            "package file system does not match the SHA-256 in the package manifest (corrupted)"
+        )
     try:
         if layout == "gen1-spiffs":
             image = spiffs_read(fs, filename)
@@ -83,7 +90,9 @@ def extract_coprocessor(package: bytes, layout: str, filename: str) -> tuple[byt
     except FileNotFoundError as e:
         raise PackageError(f"{filename} not found in the package file system") from e
     except (SpiffsError, LittleFSError, IndexError, ValueError) as e:
-        raise PackageError(f"cannot read {filename} from the package file system: {e}") from e
+        raise PackageError(
+            f"cannot read {filename} from the package file system: {e}"
+        ) from e
     if not 0 < len(image) <= MAX_IMAGE_SIZE:
         raise PackageError(f"{filename} has an implausible size ({len(image)} bytes)")
     info = PackageInfo(

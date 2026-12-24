@@ -9,9 +9,9 @@ continuation through hard tails.  Nothing is ever written.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import struct
 import zlib
-from dataclasses import dataclass, field
 
 
 class LittleFSError(ValueError):
@@ -64,7 +64,9 @@ class LittleFS:
             raise LittleFSError("no LittleFS superblock")
         version, block_size_sb, block_count_sb = struct.unpack_from("<III", sb.struct)
         if version >> 16 != 2:
-            raise LittleFSError(f"unsupported LittleFS version {version >> 16}.{version & 0xFFFF}")
+            raise LittleFSError(
+                f"unsupported LittleFS version {version >> 16}.{version & 0xFFFF}"
+            )
         if block_size_sb != block_size:
             # Re-read with the block size the superblock declares.
             if block_size_sb < 128 or len(image) % block_size_sb:
@@ -122,7 +124,9 @@ class LittleFS:
         parsed = [self._parse_block(b) for b in pair]
         order = [0, 1]
         # Newer revision first (sequence comparison), falling back to the other block.
-        if ((parsed[1][0] - parsed[0][0]) & 0xFFFFFFFF) < 0x80000000 and parsed[1][0] != parsed[0][0]:
+        if ((parsed[1][0] - parsed[0][0]) & 0xFFFFFFFF) < 0x80000000 and parsed[1][
+            0
+        ] != parsed[0][0]:
             order = [1, 0]
         for i in order:
             rev, commits = parsed[i]
@@ -178,7 +182,9 @@ class LittleFS:
         if not parts:
             raise LittleFSError("empty path")
         for i, name in enumerate(parts):
-            entry = next((e for e in self._dir_entries(pair) if e.name == name.encode()), None)
+            entry = next(
+                (e for e in self._dir_entries(pair) if e.name == name.encode()), None
+            )
             if entry is None:
                 raise FileNotFoundError(path)
             if i == len(parts) - 1:
@@ -191,7 +197,9 @@ class LittleFS:
     def listdir(self, path: str = "/") -> list[str]:
         pair = (0, 1)
         for name in [p for p in path.split("/") if p]:
-            entry = next((e for e in self._dir_entries(pair) if e.name == name.encode()), None)
+            entry = next(
+                (e for e in self._dir_entries(pair) if e.name == name.encode()), None
+            )
             if entry is None or entry.type != TYPE_NAME_DIR:
                 raise FileNotFoundError(path)
             pair = struct.unpack_from("<II", entry.struct)

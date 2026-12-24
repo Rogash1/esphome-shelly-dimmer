@@ -11,12 +11,12 @@ newly seen hash is never added to the manifest automatically.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 import hashlib
 import json
 import logging
-import re
-from dataclasses import dataclass, field
 from pathlib import Path
+import re
 
 from .cache import Cache
 from .packages import PackageError, extract_coprocessor
@@ -94,11 +94,15 @@ class Manifest:
             if model in e["models"] and any(i["type"] == fw_type for i in e["images"])
         ]
 
-    def entry_for_version(self, model: str, fw_type: str, version: str) -> tuple[dict, dict]:
+    def entry_for_version(
+        self, model: str, fw_type: str, version: str
+    ) -> tuple[dict, dict]:
         for e in self.entries(model, fw_type):
             if e["version"] == version:
                 return e, next(i for i in e["images"] if i["type"] == fw_type)
-        supported = ", ".join(e["version"] for e in self.entries(model, fw_type)) or "none"
+        supported = (
+            ", ".join(e["version"] for e in self.entries(model, fw_type)) or "none"
+        )
         raise AcquisitionError(
             f"Coprocessor firmware {version} ({fw_type}) is not supported for {model} "
             f"(supported: {supported})"
@@ -114,7 +118,10 @@ class Manifest:
 
     def github_defaults(self, model: str, fw_type: str) -> dict:
         repos = {
-            (i["github"]["repository"], i["github"]["asset"].replace(i["github"]["release"], "{release}"))
+            (
+                i["github"]["repository"],
+                i["github"]["asset"].replace(i["github"]["release"], "{release}"),
+            )
             for e in self.entries(model, fw_type)
             for i in e["images"]
             if i["type"] == fw_type and "github" in i
@@ -132,7 +139,9 @@ def validate_request(req: Request, manifest: Manifest) -> None:
     if req.channel not in CHANNELS:
         raise AcquisitionError(f"unknown channel {req.channel!r} (stable or beta)")
     if req.version != LATEST and not re.fullmatch(r"\d+\.\d+", req.version):
-        raise AcquisitionError(f"version must be 'major.minor' or 'latest', not {req.version!r}")
+        raise AcquisitionError(
+            f"version must be 'major.minor' or 'latest', not {req.version!r}"
+        )
     allowed = {
         "shelly": {"channel"},
         "local": {"path"},
@@ -154,7 +163,9 @@ def validate_request(req: Request, manifest: Manifest) -> None:
                 f"Shelly's servers provide only the stock coprocessor firmware, not '{req.type}'"
             )
         if "shelly_firmware" not in manifest.model(req.model):
-            raise AcquisitionError(f"no official Shelly firmware source is known for {req.model}")
+            raise AcquisitionError(
+                f"no official Shelly firmware source is known for {req.model}"
+            )
     if req.source == "github" and req.type == "stock":
         raise AcquisitionError(
             "the proprietary stock firmware is not distributed through GitHub; use 'source: shelly' or 'local'"
@@ -165,7 +176,9 @@ def validate_request(req: Request, manifest: Manifest) -> None:
         except FetchError as e:
             raise AcquisitionError(str(e)) from e
     if not manifest.entries(req.model, req.type):
-        raise AcquisitionError(f"no '{req.type}' coprocessor firmware is supported for {req.model}")
+        raise AcquisitionError(
+            f"no '{req.type}' coprocessor firmware is supported for {req.model}"
+        )
     if req.version != LATEST:
         manifest.entry_for_version(req.model, req.type, req.version)
 
@@ -191,7 +204,9 @@ class Resolver:
 
     def _get(self, url: str) -> bytes:
         if self.offline:
-            raise AcquisitionError(f"offline build: {url} is needed but not in the cache")
+            raise AcquisitionError(
+                f"offline build: {url} is needed but not in the cache"
+            )
         try:
             return self.transport.get(url)
         except FetchError as e:
@@ -204,16 +219,22 @@ class Resolver:
             return cached[0]
         if self.offline:
             if cached is not None:
-                self._warn(f"offline build: using cached {name} metadata ({cached[1] / 3600:.0f} h old)")
+                self._warn(
+                    f"offline build: using cached {name} metadata ({cached[1] / 3600:.0f} h old)"
+                )
                 return cached[0]
             raise AcquisitionError(f"offline build: no cached {name} metadata")
         try:
             data = json.loads(self.transport.get(url))
         except (FetchError, ValueError) as e:
             if cached is not None:
-                self._warn(f"could not refresh {name} metadata ({e}); using the cached copy")
+                self._warn(
+                    f"could not refresh {name} metadata ({e}); using the cached copy"
+                )
                 return cached[0]
-            raise AcquisitionError(f"could not read firmware metadata from {url}: {e}") from e
+            raise AcquisitionError(
+                f"could not read firmware metadata from {url}: {e}"
+            ) from e
         self.cache.put_json("metadata", name, data)
         return data
 
@@ -256,7 +277,9 @@ class Resolver:
             )
         entry, image = typed[0]
         if len(data) != image["size"]:
-            raise AcquisitionError(f"{origin}: unexpected image size {len(data)} (expected {image['size']})")
+            raise AcquisitionError(
+                f"{origin}: unexpected image size {len(data)} (expected {image['size']})"
+            )
         if expected is not None and entry["id"] != expected[0]["id"]:
             raise VersionMismatchError(
                 unavailable
@@ -283,7 +306,12 @@ class Resolver:
                 # Reproducible/offline builds: an explicitly selected, already verified image.
                 cached = self.cache.get_image(expected[1]["sha256"])
                 if cached is not None:
-                    return self.verify(req, cached, f"cached image {expected[1]['sha256'][:12]}...", expected)
+                    return self.verify(
+                        req,
+                        cached,
+                        f"cached image {expected[1]['sha256'][:12]}...",
+                        expected,
+                    )
         if req.source == "local":
             return self._local(req, expected)
         if req.source == "url":
@@ -303,7 +331,9 @@ class Resolver:
             raise AcquisitionError(f"cannot read firmware file {req.path}: {e}") from e
         return self.verify(req, data, f"file {req.path}", expected)
 
-    def _download_image(self, url: str, req: Request, expected, origin: str, digest: str | None = None) -> Resolved:
+    def _download_image(
+        self, url: str, req: Request, expected, origin: str, digest: str | None = None
+    ) -> Resolved:
         known = self.cache.get_json("downloads", url)
         if known is not None:
             data = self.cache.get_image(str(known[0]))
@@ -311,7 +341,9 @@ class Resolver:
                 return self.verify(req, data, origin, expected)
         data = self._get(url)
         if digest and digest.lower() != _sha(data):
-            raise AcquisitionError(f"{origin}: download does not match the published digest (corrupted)")
+            raise AcquisitionError(
+                f"{origin}: download does not match the published digest (corrupted)"
+            )
         res = self.verify(req, data, origin, expected)
         self.cache.put_json("downloads", url, res.sha256)
         return self._store(res)
@@ -322,11 +354,20 @@ class Resolver:
     # -- GitHub releases ------------------------------------------------
     def _github(self, req: Request, expected) -> Resolved:
         defaults = self.manifest.github_defaults(req.model, req.type)
-        repo = req.repository or (expected and expected[1].get("github", {}).get("repository")) or defaults.get("repository")
+        repo = (
+            req.repository
+            or (expected and expected[1].get("github", {}).get("repository"))
+            or defaults.get("repository")
+        )
         if not repo:
             raise AcquisitionError("'source: github' needs a 'repository'")
         release = req.release or LATEST
-        if expected is not None and req.release is None and "github" in expected[1] and repo == expected[1]["github"]["repository"]:
+        if (
+            expected is not None
+            and req.release is None
+            and "github" in expected[1]
+            and repo == expected[1]["github"]["repository"]
+        ):
             release = expected[1]["github"]["release"]
         template = req.asset or defaults.get("asset")
         if release != LATEST:
@@ -336,8 +377,12 @@ class Resolver:
             if not asset:
                 raise AcquisitionError("'source: github' needs an 'asset' name")
             url = GITHUB_DOWNLOAD.format(repository=repo, release=release, asset=asset)
-            return self._download_image(url, req, expected, f"GitHub {repo} {release} {asset}")
-        releases = self._metadata(f"github-{repo}", GITHUB_RELEASES.format(repository=repo), req.refresh)
+            return self._download_image(
+                url, req, expected, f"GitHub {repo} {release} {asset}"
+            )
+        releases = self._metadata(
+            f"github-{repo}", GITHUB_RELEASES.format(repository=repo), req.refresh
+        )
         if not isinstance(releases, list):
             raise AcquisitionError(f"unexpected GitHub release list for {repo}")
         skipped = []
@@ -346,14 +391,18 @@ class Resolver:
                 continue
             tag = rel.get("tag_name", "")
             name = (template or "").replace("{release}", tag)
-            asset = next((a for a in rel.get("assets", []) if a.get("name") == name), None)
+            asset = next(
+                (a for a in rel.get("assets", []) if a.get("name") == name), None
+            )
             if asset is None:
                 continue
             digest = asset.get("digest") or ""
             digest = digest[7:] if digest.startswith("sha256:") else None
             origin = f"GitHub {repo} {tag} {name}"
             try:
-                res = self._download_image(asset["browser_download_url"], req, expected, origin, digest)
+                res = self._download_image(
+                    asset["browser_download_url"], req, expected, origin, digest
+                )
             except UnknownImageError:
                 skipped.append(tag)
                 continue
@@ -365,7 +414,11 @@ class Resolver:
                     f"that are not in the compatibility manifest and were skipped; using {tag}"
                 )
             return res
-        what = f"coprocessor firmware {req.version}" if expected else "a supported coprocessor image"
+        what = (
+            f"coprocessor firmware {req.version}"
+            if expected
+            else "a supported coprocessor image"
+        )
         raise AcquisitionError(f"no {req.channel} release of {repo} provides {what}")
 
     # -- Shelly servers -------------------------------------------------
@@ -378,20 +431,33 @@ class Resolver:
             try:
                 info = data["data"][app]
             except (KeyError, TypeError) as e:
-                raise AcquisitionError(f"Shelly's update service lists no firmware for {app}") from e
+                raise AcquisitionError(
+                    f"Shelly's update service lists no firmware for {app}"
+                ) from e
             url = info.get("beta_url" if req.channel == "beta" else "url")
             build = info.get("beta_ver" if req.channel == "beta" else "version")
             if not url or not build:
-                raise AcquisitionError(f"Shelly's update service offers no {req.channel} package for {app}")
+                raise AcquisitionError(
+                    f"Shelly's update service offers no {req.channel} package for {app}"
+                )
             version = build.split("/")[-1].lstrip("v").split("-g")[0]
             return url, version, build, None
-        data = self._metadata(f"shelly-gen2-{app}", GEN2_METADATA.format(app=app), req.refresh)
+        data = self._metadata(
+            f"shelly-gen2-{app}", GEN2_METADATA.format(app=app), req.refresh
+        )
         info = data.get(req.channel) if isinstance(data, dict) else None
         if not info or not info.get("url"):
-            raise AcquisitionError(f"Shelly's update service offers no {req.channel} package for {app}")
+            raise AcquisitionError(
+                f"Shelly's update service offers no {req.channel} package for {app}"
+            )
         url = info["url"]
         tail = url.rstrip("/").rsplit("/", 1)[-1].split(".")[0].lower()
-        return url, str(info.get("version", "?")), str(info.get("build_id", "?")), tail if re.fullmatch(r"[0-9a-f]{64}", tail) else None
+        return (
+            url,
+            str(info.get("version", "?")),
+            str(info.get("build_id", "?")),
+            tail if re.fullmatch(r"[0-9a-f]{64}", tail) else None,
+        )
 
     def _shelly(self, req: Request, expected) -> Resolved:
         fw = self.manifest.model(req.model)["shelly_firmware"]
@@ -414,7 +480,9 @@ class Resolver:
         package = self._get(url)
         actual = _sha(package)
         if package_sha is not None and actual != package_sha:
-            raise AcquisitionError(f"{origin}: package SHA-256 {actual} does not match the published {package_sha}")
+            raise AcquisitionError(
+                f"{origin}: package SHA-256 {actual} does not match the published {package_sha}"
+            )
         try:
             image, info = extract_coprocessor(package, fw["layout"], fw["file"])
         except PackageError as e:
@@ -427,8 +495,14 @@ class Resolver:
         if package_sha is None and actual not in known_packages:
             _LOGGER.info(
                 "%s: package %s is not in the provenance list; it is accepted only if its "
-                "coprocessor image is a known one", origin, actual[:12]
+                "coprocessor image is a known one",
+                origin,
+                actual[:12],
             )
-        res = self.verify(req, image, f"{origin} [{info.describe()}]", expected, unavailable)
-        self.cache.put_json("packages", key, {"image": res.sha256, "package_sha256": actual})
+        res = self.verify(
+            req, image, f"{origin} [{info.describe()}]", expected, unavailable
+        )
+        self.cache.put_json(
+            "packages", key, {"image": res.sha256, "package_sha256": actual}
+        )
         return self._store(res)

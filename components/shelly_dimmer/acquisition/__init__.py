@@ -22,7 +22,22 @@ from .resolve import (
 from .transport import FetchError, RequestsTransport, Transport
 
 __all__ = [
-    "CHANNELS", "LATEST", "SOURCES", "AcquisitionError", "Cache", "FetchError", "Manifest",
-    "PackageError", "PackageInfo", "Request", "RequestsTransport", "Resolved", "Resolver",
-    "Transport", "UnknownImageError", "VersionMismatchError", "extract_coprocessor", "validate_request",
+    "CHANNELS",
+    "LATEST",
+    "SOURCES",
+    "AcquisitionError",
+    "Cache",
+    "FetchError",
+    "Manifest",
+    "PackageError",
+    "PackageInfo",
+    "Request",
+    "RequestsTransport",
+    "Resolved",
+    "Resolver",
+    "Transport",
+    "UnknownImageError",
+    "VersionMismatchError",
+    "extract_coprocessor",
+    "validate_request",
 ]

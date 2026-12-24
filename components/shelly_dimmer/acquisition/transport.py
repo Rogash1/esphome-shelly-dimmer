@@ -13,7 +13,9 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 SHELLY_ROOT_CA = Path(__file__).with_name("shelly_root_ca.pem")
-SHELLY_CA_HOSTS = frozenset({"firmware.shelly.cloud", "updates.shelly.cloud", "fwcdn.shelly.cloud"})
+SHELLY_CA_HOSTS = frozenset(
+    {"firmware.shelly.cloud", "updates.shelly.cloud", "fwcdn.shelly.cloud"}
+)
 SHELLY_HOSTS = SHELLY_CA_HOSTS | {"api.shelly.cloud", "repo.shelly.cloud"}
 USER_AGENT = "ESPHome-shelly_dimmer-firmware-acquisition"
 TIMEOUT = 60
@@ -31,7 +33,9 @@ def secure_url(url: str) -> str:
     if parts.scheme == "http" and host in SHELLY_HOSTS:
         return urlunsplit(("https",) + tuple(parts[1:]))
     if parts.scheme != "https":
-        raise FetchError(f"refusing {url}: only https:// downloads (verified TLS) are allowed")
+        raise FetchError(
+            f"refusing {url}: only https:// downloads (verified TLS) are allowed"
+        )
     return url
 
 
@@ -101,7 +105,9 @@ class RequestsTransport(Transport):
                 for chunk in r.iter_content(65536):
                     data += chunk
                     if len(data) > MAX_DOWNLOAD:
-                        raise FetchError(f"{url}: download exceeds {MAX_DOWNLOAD} bytes")
+                        raise FetchError(
+                            f"{url}: download exceeds {MAX_DOWNLOAD} bytes"
+                        )
                 return bytes(data)
         except requests.exceptions.SSLError as e:
             raise FetchError(f"TLS verification failed for {url}: {e}") from e
